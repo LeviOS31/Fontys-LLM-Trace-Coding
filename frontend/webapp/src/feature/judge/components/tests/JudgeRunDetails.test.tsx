@@ -1,9 +1,16 @@
 import '@testing-library/jest-dom/vitest';
 import { Theme } from '@radix-ui/themes';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getTrace } from '../../../../shared/api/traces';
 import type { JudgeResult, JudgeRunListItem } from '../../hooks/judgeUtils';
 import JudgeRunDetails from '../JudgeRunDetails';
+
+vi.mock('../../../../shared/api/traces', () => ({ getTrace: vi.fn() }));
+vi.mock('../../../opencode/traceGroup/LLM/LlmContent', () => ({
+  LlmContent: () => <div data-testid="loaded-trace-content" />,
+}));
 
 afterEach(() => {
   cleanup();
@@ -54,10 +61,15 @@ function renderDetails(overrides: Overrides = {}) {
     evaluating: false,
     ...overrides,
   };
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
-    <Theme>
-      <JudgeRunDetails {...props} />
-    </Theme>
+    <QueryClientProvider client={queryClient}>
+      <Theme>
+        <JudgeRunDetails {...props} />
+      </Theme>
+    </QueryClientProvider>
   );
   return props;
 }
@@ -84,6 +96,26 @@ describe('JudgeRunDetails', () => {
     expect(screen.getByText('trace-1')).toBeInTheDocument();
     expect(screen.getByText('trace-2')).toBeInTheDocument();
     expect(screen.getByText('Timeout')).toBeInTheDocument();
+  });
+
+  it('closes the trace dialog before opening the evaluator', async () => {
+    vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
+      traceId,
+      traceScopes: [],
+    }));
+    renderDetails({ evaluating: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'View LLM content for trace trace-1' }));
+    expect(await screen.findByRole('dialog', { name: 'Trace content' })).toBeInTheDocument();
+    expect(await screen.findByTestId('loaded-trace-content')).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /evaluate results/i, hidden: true })
+    );
+    expect(await screen.findByRole('dialog', { name: 'Evaluate results' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Trace content' })).not.toBeInTheDocument();
+    expect(await screen.findByTestId('loaded-trace-content')).toBeInTheDocument();
+    expect(getTrace).toHaveBeenCalledTimes(2);
   });
 
   it('shows a loading message while results are null', () => {

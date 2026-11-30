@@ -82,7 +82,14 @@ export default function JudgeRunDetails({
             evaluating ?
             <Button
               className={styles.testingButton}
-              onClick={() => setEvaluatingResults((current) => !current)}
+              onClick={() => {
+                if (evaluatingResults) {
+                  setEvaluatingResults(false);
+                } else {
+                  setSelectedTraceId(null);
+                  setEvaluatingResults(true);
+                }
+              }}
               disabled={!results?.length}
               style={{
                 alignSelf: 'flex-start',
@@ -140,15 +147,7 @@ export default function JudgeRunDetails({
           </Flex>
         </Flex>
 
-        {evaluatingResults && results ? (
-          <JudgeEvaluation
-            key={run.judgeRunId}
-            projectId={projectId}
-            versionId={versionId}
-            results={results}
-            onClose={() => setEvaluatingResults(false)}
-          />
-        ) : resultsLoading || !results ? (
+        {resultsLoading || !results ? (
           <Text as="p" size="2" color="gray">
             Loading results…
           </Text>
@@ -164,20 +163,35 @@ export default function JudgeRunDetails({
           </Text>
         ) : (
           <Flex direction="column" gap="3">
-            {results.map((r) => (
-              <ResultCard key={r.traceId} result={r} onOpen={() => setSelectedTraceId(r.traceId)} />
+            {results.map((result) => (
+              <ResultCard
+                key={result.traceId}
+                result={result}
+                onOpen={() => {
+                  setEvaluatingResults(false);
+                  setSelectedTraceId(result.traceId);
+                }}
+              />
             ))}
           </Flex>
         )}
       </Box>
-      {selectedTraceId && (
+      {evaluatingResults && results ? (
+        <JudgeEvaluation
+          key={run.judgeRunId}
+          projectId={projectId}
+          versionId={versionId}
+          results={results}
+          onClose={() => setEvaluatingResults(false)}
+        />
+      ) : selectedTraceId ? (
         <JudgeTraceDialog
           projectId={projectId}
           versionId={versionId}
           traceId={selectedTraceId}
           onClose={() => setSelectedTraceId(null)}
         />
-      )}
+      ) : null}
     </>
   );
 }

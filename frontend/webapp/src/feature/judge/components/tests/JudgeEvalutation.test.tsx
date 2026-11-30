@@ -43,7 +43,7 @@ const results: JudgeResult[] = [
 ];
 
 describe('JudgeEvaluation', () => {
-  it('loads the first result and advances to the next trace in results order', async () => {
+  it('locks the reasoning input after confirming the reasoning', async () => {
     vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
       traceId,
       traceScopes: [],
@@ -51,6 +51,7 @@ describe('JudgeEvaluation', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+    const onClose = vi.fn();
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -59,16 +60,54 @@ describe('JudgeEvaluation', () => {
             projectId="project-1"
             versionId="version-1"
             results={results}
-            onClose={vi.fn()}
+            onClose={onClose}
           />
         </Theme>
       </QueryClientProvider>
     );
 
+    const dialog = await screen.findByRole('dialog', { name: 'Evaluate results' });
+    expect(dialog).toHaveStyle({ height: '90vh', maxHeight: '90vh' });
+    expect(screen.getByRole('button', { name: 'Close evaluation' })).toBeInTheDocument();
+    expect(screen.getByText('Verdict review')).toBeInTheDocument();
+    expect(screen.getByText('Reasoning review')).toBeInTheDocument();
+    const reasoningInput = screen.getByRole('textbox', { name: 'Your reasoning notes' });
+    expect(reasoningInput).toBeEnabled();
+    fireEvent.change(reasoningInput, { target: { value: 'Reviewed reasoning' } });
+    expect(reasoningInput).toHaveValue('Reviewed reasoning');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reasoning' }));
+    expect(reasoningInput).toBeDisabled();
+    expect(reasoningInput).toHaveValue('Reviewed reasoning');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject reasoning' }));
+    expect(reasoningInput).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reject reasoning' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
     expect(await screen.findByTestId('loaded-trace')).toHaveTextContent('trace-1');
-    fireEvent.click(screen.getByRole('button', { name: 'Next trace' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject verdict' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept verdict' }));
+    expect(screen.getByRole('button', { name: 'Reject verdict' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
     expect(await screen.findByTestId('loaded-trace')).toHaveTextContent('trace-2');
-    expect(vi.mocked(getTrace).mock.calls.map((call) => call[2])).toEqual(['trace-1', 'trace-2']);
-    expect(screen.getByRole('button', { name: 'Next trace' })).toBeDisabled();
+    expect(reasoningInput).toHaveValue('');
+    expect(reasoningInput).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Accept verdict' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Accept verdict' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject reasoning' }));
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

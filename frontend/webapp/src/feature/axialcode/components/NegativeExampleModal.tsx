@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import {
   Badge,
   Box,
   Button,
   Callout,
-  Card,
   Dialog,
   Flex,
   Grid,
@@ -32,112 +31,115 @@ type Props = {
   readonly onClose: () => void;
 };
 
+// Matches the backend limit for a stored example trace.
+const MAX_TRACE_LENGTH = 1100;
+
+type NegativeDraft = {
+  readonly user: string;
+  readonly assistant: string;
+  readonly reasoning: string;
+};
+
+type NegativeProposal = NegativeDraft & {
+  // real: existing data, conversation is read-only. generated/own: editable until accepted.
+  readonly source: 'real' | 'generated' | 'own';
+};
+
+type AcceptedNegative = {
+  readonly trace: string;
+  readonly reasoning: string;
+};
+
 const hasText = (value?: string | null) => Boolean(value?.trim());
 
+function splitTrace(trace: string): { user: string; assistant: string } {
+  const match = /^User:\s*([\s\S]*?)\nAssistant:\s*([\s\S]*)$/.exec(trace.trim());
+  return match
+    ? { user: match[1].trim(), assistant: match[2].trim() }
+    : { user: '', assistant: trace.trim() };
+}
+
+const joinTrace = (user: string, assistant: string) =>
+  `User: ${user.trim()}\nAssistant: ${assistant.trim()}`;
+
+const isDraftComplete = (draft: NegativeDraft) =>
+  hasText(draft.user) && hasText(draft.assistant) && hasText(draft.reasoning);
+
+const draftTooLong = (draft: NegativeDraft) =>
+  joinTrace(draft.user, draft.assistant).length > MAX_TRACE_LENGTH;
+
 function progressMessage(percent: number) {
-  if (percent === 0) return 'Optional. Examples help the judge apply this code more precisely.';
+  if (percent === 0) return 'Optional, but examples make the judge more accurate.';
   if (percent < 100) return 'Good progress. Complete each example to save it.';
   return 'Both examples are complete and ready to save.';
 }
 
-type ColumnProps = {
-  readonly kind: 'positive' | 'negative';
-  readonly title: string;
-  readonly hint: string;
-  readonly trace: string;
-  readonly reasoning: string;
-  readonly reasoningLabel: string;
-  readonly reasoningPlaceholder: string;
-  readonly emptyMessage?: string;
-  readonly traceEditable: boolean;
-  readonly onTraceChange?: (value: string) => void;
-  readonly onReasoningChange: (value: string) => void;
-  readonly actions?: ReactNode;
-};
-
-function ExampleColumn({
-  kind,
-  title,
-  hint,
-  trace,
-  reasoning,
-  reasoningLabel,
-  reasoningPlaceholder,
-  emptyMessage,
-  traceEditable,
-  onTraceChange,
-  onReasoningChange,
-  actions,
-}: ColumnProps) {
-  const color = kind === 'positive' ? 'green' : 'red';
+// User, assistant and reasoning each get their own box. Only used for editable proposals.
+function NegativeFields({
+  draft,
+  onChange,
+}: {
+  readonly draft: NegativeDraft;
+  readonly onChange: (draft: NegativeDraft) => void;
+}) {
+  const over = joinTrace(draft.user, draft.assistant).length - MAX_TRACE_LENGTH;
   return (
-    <Card
-      size="1"
-      style={{
-        background: `var(--${color}-2)`,
-        border: `1px solid var(--${color}-6)`,
-        borderRadius: 'var(--radius-3)',
-        height: '100%',
-      }}
-    >
-      <Flex direction="column" gap="3">
-        <Box>
-          <Badge color={color} variant="soft">
-            {title}
-          </Badge>
-          <Text as="p" size="1" color="gray" mt="1">
-            {hint}
-          </Text>
-        </Box>
+    <Flex direction="column" gap="3">
+      <Box>
+        <Text as="div" size="2" weight="bold" mb="1">
+          User
+        </Text>
+        <TextArea
+          aria-label="Negative example user message"
+          placeholder="What the user asked."
+          value={draft.user}
+          onChange={(event) => onChange({ ...draft, user: event.target.value })}
+          rows={3}
+        />
+      </Box>
+      <Box>
+        <Text as="div" size="2" weight="bold" mb="1">
+          Assistant
+        </Text>
+        <TextArea
+          aria-label="Negative example assistant message"
+          placeholder="How the assistant responded, without the behavior."
+          value={draft.assistant}
+          onChange={(event) => onChange({ ...draft, assistant: event.target.value })}
+          rows={4}
+        />
+      </Box>
+      <ReasoningField draft={draft} onChange={onChange} />
+      {over > 0 && (
+        <Text size="1" color="red">
+          The conversation is {over} characters too long. Shorten the user or assistant text.
+        </Text>
+      )}
+    </Flex>
+  );
+}
 
-        {traceEditable && (
-          <Box>
-            <Text as="div" size="2" weight="bold" mb="1">
-              Conversation
-            </Text>
-            <TextArea
-              aria-label={`${title} conversation`}
-              placeholder={'User: ...\nAssistant: ...'}
-              value={trace}
-              onChange={(event) => onTraceChange?.(event.target.value)}
-              rows={5}
-              maxLength={1100}
-            />
-          </Box>
-        )}
-
-        {hasText(trace) ? (
-          <AxialCodeExampleConversation trace={trace} />
-        ) : (
-          !traceEditable &&
-          emptyMessage && (
-            <Text size="2" color="gray">
-              {emptyMessage}
-            </Text>
-          )
-        )}
-
-        <Box>
-          <Text as="div" size="2" weight="bold" mb="1">
-            {reasoningLabel}
-          </Text>
-          <TextArea
-            aria-label={reasoningLabel}
-            placeholder={reasoningPlaceholder}
-            value={reasoning}
-            onChange={(event) => onReasoningChange(event.target.value)}
-            rows={3}
-            maxLength={1000}
-          />
-        </Box>
-
-        {actions && (
-          <Flex gap="2" wrap="wrap">
-            {actions}
-          </Flex>
-        )}
-      </Flex>
-    </Card>
+function ReasoningField({
+  draft,
+  onChange,
+}: {
+  readonly draft: NegativeDraft;
+  readonly onChange: (draft: NegativeDraft) => void;
+}) {
+  return (
+    <Box>
+      <Text as="div" size="2" weight="bold" mb="1">
+        Why does this not show the behavior?
+      </Text>
+      <TextArea
+        aria-label="Negative example reasoning"
+        placeholder="Briefly explain what is missing. Required to accept."
+        value={draft.reasoning}
+        onChange={(event) => onChange({ ...draft, reasoning: event.target.value })}
+        rows={3}
+        maxLength={1000}
+      />
+    </Box>
   );
 }
 
@@ -150,34 +152,47 @@ export default function NegativeExampleModal({
   onSave,
   onClose,
 }: Props) {
+  // Positive example: an excerpt from a trace of this code (conversation is read-only).
   const [positiveTrace, setPositiveTrace] = useState(code.positiveExampleTrace ?? '');
   const [positiveReasoning, setPositiveReasoning] = useState(code.positiveExampleReasoning ?? '');
-  const [negativeTrace, setNegativeTrace] = useState(code.negativeExampleTrace ?? '');
-  const [negativeReasoning, setNegativeReasoning] = useState(code.negativeExampleReasoning ?? '');
-  // A trace taken from the real data is shown read-only; generated or own text is editable.
-  const [negativeIsReal, setNegativeIsReal] = useState(false);
+
+  // Negative example: an accepted example is locked. A proposal is reviewed before it replaces it.
+  const [accepted, setAccepted] = useState<AcceptedNegative | null>(
+    hasText(code.negativeExampleTrace) && hasText(code.negativeExampleReasoning)
+      ? {
+          trace: code.negativeExampleTrace ?? '',
+          reasoning: code.negativeExampleReasoning ?? '',
+        }
+      : null
+  );
+  const [proposal, setProposal] = useState<NegativeProposal | null>(null);
+
   const [searched, setSearched] = useState(false);
   const [isFinding, setIsFinding] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const positiveComplete = hasText(positiveTrace) && hasText(positiveReasoning);
-  const negativeComplete = hasText(negativeTrace) && hasText(negativeReasoning);
   const positivePartial =
     (hasText(positiveTrace) || hasText(positiveReasoning)) && !positiveComplete;
-  const negativePartial =
-    (hasText(negativeTrace) || hasText(negativeReasoning)) && !negativeComplete;
 
-  const filled = [positiveTrace, positiveReasoning, negativeTrace, negativeReasoning].filter(
-    hasText
-  ).length;
+  const filled = [
+    hasText(positiveTrace),
+    hasText(positiveReasoning),
+    accepted !== null,
+    accepted !== null,
+  ].filter(Boolean).length;
   const percent = filled * 25;
 
   const hasSaved = hasText(code.positiveExampleTrace) || hasText(code.negativeExampleTrace);
-  const started = searched || filled > 0;
+  const started = searched || filled > 0 || proposal !== null;
   const busy = isFinding || isGenerating || isSaving;
   const canSave =
-    (positiveComplete || negativeComplete) && !positivePartial && !negativePartial && !busy;
+    (positiveComplete || accepted !== null || hasSaved) &&
+    !positivePartial &&
+    proposal === null &&
+    !busy;
+  const canAccept = proposal !== null && isDraftComplete(proposal) && !draftTooLong(proposal);
 
   const getExamples = async () => {
     if (!code.axialCodeId) {
@@ -190,9 +205,10 @@ export default function NegativeExampleModal({
       const found = await findAxialCodeExamples(projectId, projectVersionId, code.axialCodeId);
       setPositiveTrace(found.positive?.trace ?? '');
       setPositiveReasoning(found.positive?.reasoning ?? '');
-      setNegativeTrace(found.negative?.trace ?? '');
-      setNegativeReasoning('');
-      setNegativeIsReal(Boolean(found.negative));
+      // A found trace is existing data: it cannot be edited, and the reasoning starts empty.
+      if (found.negative) {
+        setProposal({ source: 'real', ...splitTrace(found.negative.trace), reasoning: '' });
+      }
       setSearched(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -211,9 +227,12 @@ export default function NegativeExampleModal({
         judgeGuidelines: code.judgeGuidelines ?? '',
         positiveExampleTrace: hasText(positiveTrace) ? positiveTrace : code.positiveExampleTrace,
       });
-      setNegativeTrace(generated.trace);
-      setNegativeReasoning(generated.reasoning);
-      setNegativeIsReal(false);
+      setProposal({
+        source: 'generated',
+        ...splitTrace(generated.trace),
+        reasoning: generated.reasoning,
+      });
+      setSearched(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -222,9 +241,22 @@ export default function NegativeExampleModal({
   };
 
   const writeOwnNegative = () => {
-    setNegativeTrace('');
-    setNegativeReasoning('');
-    setNegativeIsReal(false);
+    setProposal({ source: 'own', user: '', assistant: '', reasoning: '' });
+    setSearched(true);
+  };
+
+  const acceptProposal = () => {
+    if (!proposal || !canAccept) return;
+    setAccepted({
+      trace: joinTrace(proposal.user, proposal.assistant),
+      reasoning: proposal.reasoning.trim(),
+    });
+    setProposal(null);
+  };
+
+  const removeNegative = () => {
+    setAccepted(null);
+    setProposal(null);
   };
 
   const save = () => {
@@ -233,11 +265,36 @@ export default function NegativeExampleModal({
       positive: positiveComplete
         ? { trace: positiveTrace.trim(), reasoning: positiveReasoning.trim() }
         : null,
-      negative: negativeComplete
-        ? { trace: negativeTrace.trim(), reasoning: negativeReasoning.trim() }
-        : null,
+      negative: accepted,
     });
   };
+
+  const generateButton = (
+    <Button
+      type="button"
+      size="1"
+      variant="soft"
+      disabled={busy}
+      onClick={() => void generateNegative()}
+    >
+      {isGenerating ? <Spinner /> : <Sparkles size={12} />}
+      {isGenerating
+        ? 'Generating…'
+        : accepted || proposal
+          ? 'Generate a draft instead'
+          : 'Generate a draft'}
+    </Button>
+  );
+
+  const negativeHint = proposal
+    ? proposal.source === 'real'
+      ? 'A real trace from your data. It cannot be edited. Explain why it does not show the behavior, then accept it.'
+      : proposal.source === 'generated'
+        ? 'A generated draft. Edit it if needed, then accept it. After accepting it can no longer be edited.'
+        : 'Write a conversation that looks related but lacks the behavior, then accept it. After accepting it can no longer be edited.'
+    : accepted
+      ? 'Accepted. To change it, remove it and add a new one.'
+      : 'A conversation that looks related to this code but does not show its behavior.';
 
   return (
     <Dialog.Root
@@ -255,36 +312,68 @@ export default function NegativeExampleModal({
             </Dialog.Description>
           </Box>
 
-          <Callout.Root size="1" color="blue" variant="soft">
-            <Callout.Icon>
-              <Info size={16} />
-            </Callout.Icon>
-            <Callout.Text>
-              <Text as="span" weight="bold" style={{ display: 'block', marginBottom: 4 }}>
-                Why add examples?
-              </Text>
-              A positive example shows a conversation that clearly has this behavior. A negative
-              example shows one that looks related but does not. Side by side, they tell the judge
-              where the code ends, which reduces false positives on near misses.
-              <Text as="span" style={{ display: 'block', marginTop: 8 }}>
-                Generated codes start without examples. Adding them is optional, and you can change
-                or remove them at any time, for example when the judge applies this code too
-                broadly.
-              </Text>
-            </Callout.Text>
-          </Callout.Root>
+          <Box
+            p="3"
+            style={{
+              background: 'var(--blue-2)',
+              border: '1px solid var(--blue-6)',
+              borderRadius: 'var(--radius-3)',
+              height: '100%',
+            }}
+          >
+            <Callout.Root size="1" color="blue" variant="soft">
+              <Callout.Icon>
+                <Info size={16} />
+              </Callout.Icon>
+              <Callout.Text>
+                <Flex direction="column" gap="2">
+                  <Text as="div" size="2" weight="bold">
+                    Examples make the judge more accurate
+                  </Text>
+                  <Text as="div" size="2">
+                    The judge uses this axial code to decide whether a trace shows its behavior.
+                    Examples show it exactly what you mean, so it makes fewer mistakes and gives
+                    more consistent results.
+                  </Text>
+                  <Flex direction="column" gap="1">
+                    <Text as="div" size="2">
+                      <Badge color="green" variant="soft" mr="2">
+                        Positive example
+                      </Badge>
+                      A conversation that <Text weight="bold">shows</Text> the behavior of this
+                      axial code.
+                    </Text>
+                    <Text as="div" size="2">
+                      <Badge color="red" variant="soft" mr="2">
+                        Negative example
+                      </Badge>
+                      A conversation that looks related but does <Text weight="bold">not</Text> show
+                      the behavior. It helps the judge avoid counting near misses.
+                    </Text>
+                  </Flex>
+                  <Text as="div" size="2" weight="medium" style={{ color: 'var(--gray-12)' }}>
+                    Adding examples is optional, but codes with both examples give the judge the
+                    clearest picture. You can change or remove them later.
+                  </Text>
+                </Flex>
+              </Callout.Text>
+            </Callout.Root>
+          </Box>
 
           {!started ? (
-            <Card size="2" style={{ border: '1px dashed var(--gray-7)' }}>
+            <Box
+              p="3"
+              style={{ border: '1px dashed var(--gray-7)', borderRadius: 'var(--radius-3)' }}
+            >
               <Flex direction="column" gap="3" align="start">
                 <Box>
                   <Text as="div" size="3" weight="bold">
                     Start from your own data
                   </Text>
                   <Text as="p" size="2" color="gray" mt="1" style={{ maxWidth: 620 }}>
-                    We pick a trace that belongs to this code and check that it shows the behavior.
-                    Then we look for a related trace that does not, as a negative example. You
-                    review both before anything is saved.
+                    We take an excerpt from one of this code&apos;s traces as the positive example,
+                    and look for a related trace elsewhere as a suggested negative example. You
+                    review the negative example and accept or reject it before anything is saved.
                   </Text>
                 </Box>
                 <Flex gap="2" align="center">
@@ -297,13 +386,13 @@ export default function NegativeExampleModal({
                     variant="soft"
                     color="gray"
                     disabled={isFinding}
-                    onClick={() => setSearched(true)}
+                    onClick={writeOwnNegative}
                   >
-                    Write them myself
+                    Write a negative example myself
                   </Button>
                 </Flex>
               </Flex>
-            </Card>
+            </Box>
           ) : (
             <>
               <Flex justify="between" align="end" gap="4" wrap="wrap">
@@ -333,77 +422,166 @@ export default function NegativeExampleModal({
                 </Button>
               </Flex>
 
-              {error && (
-                <Text role="alert" color="red" size="2">
-                  {error}
-                </Text>
-              )}
-
               <Grid columns={{ initial: '1', md: '2' }} gap="3">
-                <ExampleColumn
-                  kind="positive"
-                  title="Positive example · shows the behavior"
-                  hint="A real trace from this code. Check that it clearly demonstrates the behavior."
-                  trace={positiveTrace}
-                  reasoning={positiveReasoning}
-                  reasoningLabel="Why does this show the behavior?"
-                  reasoningPlaceholder="Briefly explain what makes this a good example."
-                  emptyMessage="No suitable trace was found for this code. Use “Find new examples” to try again."
-                  traceEditable={false}
-                  onReasoningChange={setPositiveReasoning}
-                />
+                {/* Positive example */}
+                <Box
+                  p="3"
+                  style={{
+                    background: 'var(--green-2)',
+                    border: '1px solid var(--green-6)',
+                    borderRadius: 'var(--radius-3)',
+                    height: '100%',
+                  }}
+                >
+                  <Flex direction="column" gap="3">
+                    <Box>
+                      <Badge color="green" variant="soft">
+                        Positive example · shows the behavior
+                      </Badge>
+                      <Text as="p" size="1" color="gray" mt="1">
+                        An excerpt from one of this code&apos;s own traces. It cannot be edited.
+                      </Text>
+                    </Box>
 
-                <ExampleColumn
-                  kind="negative"
-                  title="Negative example · does not show the behavior"
-                  hint={
-                    negativeIsReal
-                      ? 'A real trace that looks related. If it does not show the behavior, explain why. Otherwise, replace it.'
-                      : 'Write a related conversation that clearly lacks the behavior, or generate a draft.'
-                  }
-                  trace={negativeTrace}
-                  reasoning={negativeReasoning}
-                  reasoningLabel="Why does this not show the behavior?"
-                  reasoningPlaceholder="Briefly explain what is missing."
-                  traceEditable={!negativeIsReal}
-                  onTraceChange={setNegativeTrace}
-                  onReasoningChange={setNegativeReasoning}
-                  actions={
-                    <>
-                      <Button
-                        type="button"
-                        size="1"
-                        variant="soft"
-                        disabled={busy}
-                        onClick={() => void generateNegative()}
-                      >
-                        {isGenerating ? <Spinner /> : <Sparkles size={12} />}
-                        {isGenerating
-                          ? 'Generating…'
-                          : hasText(negativeTrace)
-                            ? 'Replace with a generated draft'
-                            : 'Generate a draft'}
-                      </Button>
-                      {negativeIsReal && (
-                        <Button
-                          type="button"
-                          size="1"
-                          variant="soft"
-                          color="gray"
-                          disabled={busy}
-                          onClick={writeOwnNegative}
-                        >
-                          Write my own instead
-                        </Button>
-                      )}
-                    </>
-                  }
-                />
+                    {hasText(positiveTrace) ? (
+                      <AxialCodeExampleConversation trace={positiveTrace} />
+                    ) : (
+                      <Text size="2" color="gray">
+                        No trace excerpt yet. Use “Find new examples” to pick one from this code.
+                      </Text>
+                    )}
+
+                    {hasText(positiveTrace) && (
+                      <Box>
+                        <Text as="div" size="2" weight="bold" mb="1">
+                          Open code for this trace
+                        </Text>
+                        <TextArea
+                          aria-label="Open code for this trace"
+                          placeholder="The open code that was written for this trace."
+                          value={positiveReasoning}
+                          onChange={(event) => setPositiveReasoning(event.target.value)}
+                          rows={3}
+                          maxLength={1000}
+                        />
+                      </Box>
+                    )}
+                  </Flex>
+                </Box>
+
+                {/* Negative example */}
+                <Box
+                  p="3"
+                  style={{
+                    background: 'var(--red-2)',
+                    border: '1px solid var(--red-6)',
+                    borderRadius: 'var(--radius-3)',
+                    height: '100%',
+                  }}
+                >
+                  <Flex direction="column" gap="3">
+                    <Box>
+                      <Badge color="red" variant="soft">
+                        Negative example · does not show the behavior
+                      </Badge>
+                      <Text as="p" size="1" color="gray" mt="1">
+                        {negativeHint}
+                      </Text>
+                    </Box>
+
+                    {proposal ? (
+                      <>
+                        {proposal.source === 'real' ? (
+                          <>
+                            <AxialCodeExampleConversation
+                              trace={joinTrace(proposal.user, proposal.assistant)}
+                            />
+                            <ReasoningField
+                              draft={proposal}
+                              onChange={(d) => setProposal({ ...proposal, ...d })}
+                            />
+                          </>
+                        ) : (
+                          <NegativeFields
+                            draft={proposal}
+                            onChange={(d) => setProposal({ ...proposal, ...d })}
+                          />
+                        )}
+                        <Flex gap="2" wrap="wrap">
+                          <Button
+                            type="button"
+                            size="1"
+                            disabled={!canAccept || busy}
+                            onClick={acceptProposal}
+                          >
+                            Accept example
+                          </Button>
+                          <Button
+                            type="button"
+                            size="1"
+                            variant="soft"
+                            color="gray"
+                            disabled={busy}
+                            onClick={() => setProposal(null)}
+                          >
+                            Reject
+                          </Button>
+                          {generateButton}
+                        </Flex>
+                      </>
+                    ) : accepted ? (
+                      <>
+                        <AxialCodeExampleConversation trace={accepted.trace} />
+                        <Box>
+                          <Text as="div" size="2" weight="bold" mb="1">
+                            Why does this not show the behavior?
+                          </Text>
+                          <Text as="p" size="2">
+                            {accepted.reasoning}
+                          </Text>
+                        </Box>
+                        <Flex gap="2" wrap="wrap">
+                          {generateButton}
+                          <Button
+                            type="button"
+                            size="1"
+                            variant="soft"
+                            color="red"
+                            disabled={busy}
+                            onClick={removeNegative}
+                          >
+                            Remove negative example
+                          </Button>
+                        </Flex>
+                      </>
+                    ) : (
+                      <>
+                        <Text size="2" color="gray">
+                          No negative example yet. Use “Find new examples” for a suggestion from
+                          your data, generate a draft, or write your own.
+                        </Text>
+                        <Flex gap="2" wrap="wrap">
+                          {generateButton}
+                          <Button
+                            type="button"
+                            size="1"
+                            variant="soft"
+                            color="gray"
+                            disabled={busy}
+                            onClick={writeOwnNegative}
+                          >
+                            Write my own
+                          </Button>
+                        </Flex>
+                      </>
+                    )}
+                  </Flex>
+                </Box>
               </Grid>
             </>
           )}
 
-          {!started && error && (
+          {error && (
             <Text role="alert" color="red" size="2">
               {error}
             </Text>
@@ -430,10 +608,16 @@ export default function NegativeExampleModal({
               )}
             </Box>
             <Flex gap="3" align="center">
-              {(positivePartial || negativePartial) && (
+              {proposal ? (
                 <Text size="1" color="amber">
-                  Fill in both fields of an example to save it.
+                  Accept or reject the negative example to save.
                 </Text>
+              ) : (
+                positivePartial && (
+                  <Text size="1" color="amber">
+                    Fill in the open code to save the positive example.
+                  </Text>
+                )
               )}
               <Button
                 type="button"

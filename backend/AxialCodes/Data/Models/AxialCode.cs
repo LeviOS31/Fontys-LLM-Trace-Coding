@@ -26,8 +26,8 @@ public class AxialCode
         public string? JudgeGuidelines { get; init; }
 
         // A negative trace is a candidate until user review; active results contain only approved examples.
-        public string? PositiveExampleTrace { get; init; }
-        public string? PositiveExampleReasoning { get; init; }
+        public string? PositiveExampleTrace { get; set; }
+        public string? PositiveExampleReasoning { get; set; }
         public string? NegativeExampleTrace { get; set; }
         public string? NegativeExampleReasoning { get; set; }
 

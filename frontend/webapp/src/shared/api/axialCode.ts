@@ -30,6 +30,21 @@ export interface AxialCodeNegativeExampleUpdate {
   reasoning: string;
 }
 
+export type AxialCodeExample = {
+  trace: string;
+  reasoning: string;
+};
+
+export type AxialCodeExamplesUpdate = {
+  positive: AxialCodeExample | null;
+  negative: AxialCodeExample | null;
+};
+
+export type FoundAxialCodeExamples = {
+  positive: AxialCodeExample | null;
+  negative: AxialCodeExample | null;
+};
+
 export async function generateNegativeExampleDraft(
   projectId: string,
   projectVersionId: string,
@@ -143,57 +158,31 @@ export async function getCurrentAxialCodesOfVersion(
   };
 }
 
-export async function updateNegativeExamples(
-  projectId: string,
-  versionId: string,
-  negativeExamples: AxialCodeNegativeExampleUpdate[]
-): Promise<void> {
-  // Replace this with your existing request helper.
-  const response = await fetch(
-    `/api/projects/${projectId}/versions/${versionId}/axial-codes/negative-examples`,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ negativeExamples }),
-    }
+function axialCodeExamplesUrl(projectId: string, versionId: string, axialCodeId: string) {
+  return new URL(
+    `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/axial-codes/${axialCodeId}/examples`,
+    BASE_URL
   );
-  if (!response.ok) {
-    throw new Error(`Could not save examples (${response.status})`);
-  }
 }
-
-export type AxialCodeExample = {
-  trace: string;
-  reasoning: string;
-};
-
-export type AxialCodeExamplesUpdate = {
-  /** null clears the example. */
-  positive: AxialCodeExample | null;
-  negative: AxialCodeExample | null;
-};
-
-export type FoundAxialCodeExamples = {
-  positive: AxialCodeExample | null;
-  negative: AxialCodeExample | null;
-};
-
-const examplesUrl = (projectId: string, versionId: string, axialCodeId: string) =>
-  `/api/projects/${projectId}/versions/${versionId}/axial-codes/${axialCodeId}/examples`;
 
 export async function findAxialCodeExamples(
   projectId: string,
   versionId: string,
   axialCodeId: string
 ): Promise<FoundAxialCodeExamples> {
-  // Replace with your existing request helper.
-  const response = await fetch(`${examplesUrl(projectId, versionId, axialCodeId)}/find`, {
-    method: 'POST',
-  });
+  const url = axialCodeExamplesUrl(projectId, versionId, axialCodeId);
+  url.pathname += '/find';
+
+  const response = await fetch(url.toString(), { method: 'POST' });
   if (!response.ok) {
-    throw new Error(`Could not look up examples (${response.status})`);
+    throw new ApiError('Failed to look up examples', response.status);
   }
-  return response.json();
+
+  const json = await response.json();
+  return {
+    positive: json.positive ?? null,
+    negative: json.negative ?? null,
+  };
 }
 
 export async function updateAxialCodeExamples(
@@ -202,14 +191,14 @@ export async function updateAxialCodeExamples(
   axialCodeId: string,
   examples: AxialCodeExamplesUpdate
 ): Promise<void> {
-  const response = await fetch(examplesUrl(projectId, versionId, axialCodeId), {
+  const url = axialCodeExamplesUrl(projectId, versionId, axialCodeId);
+
+  const response = await fetch(url.toString(), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(examples),
   });
   if (!response.ok) {
-    throw new Error(`Could not save examples (${response.status})`);
+    throw new ApiError('Failed to save examples', response.status);
   }
 }
-
-export { BASE_URL };

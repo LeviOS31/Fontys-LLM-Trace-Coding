@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <Folder Include="Features\GetAllJudgeCollectionsByVersion\" />
+    <Folder Include="Features\GetJudgedTraceFeedback\" />
+    <Folder Include="Features\EditJudgedTraceFeedback\" />
     <Folder Include="Migrations\" />
   </ItemGroup>
 </Project>

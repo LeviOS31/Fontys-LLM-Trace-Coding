@@ -162,31 +162,53 @@ export async function updateNegativeExamples(
   }
 }
 
-export type NegativeExample = {
+export type AxialCodeExample = {
   trace: string;
   reasoning: string;
 };
 
-export async function updateNegativeExample(
+export type AxialCodeExamplesUpdate = {
+  /** null clears the example. */
+  positive: AxialCodeExample | null;
+  negative: AxialCodeExample | null;
+};
+
+export type FoundAxialCodeExamples = {
+  positive: AxialCodeExample | null;
+  negative: AxialCodeExample | null;
+};
+
+const examplesUrl = (projectId: string, versionId: string, axialCodeId: string) =>
+  `/api/projects/${projectId}/versions/${versionId}/axial-codes/${axialCodeId}/examples`;
+
+export async function findAxialCodeExamples(
+  projectId: string,
+  versionId: string,
+  axialCodeId: string
+): Promise<FoundAxialCodeExamples> {
+  // Replace with your existing request helper.
+  const response = await fetch(`${examplesUrl(projectId, versionId, axialCodeId)}/find`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(`Could not look up examples (${response.status})`);
+  }
+  return response.json();
+}
+
+export async function updateAxialCodeExamples(
   projectId: string,
   versionId: string,
   axialCodeId: string,
-  example: NegativeExample | null
+  examples: AxialCodeExamplesUpdate
 ): Promise<void> {
-  // Replace with your existing request helper.
-  const url = `/api/projects/${projectId}/versions/${versionId}/axial-codes/${axialCodeId}/negative-example`;
-  const response = await fetch(
-    url,
-    example
-      ? {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(example),
-        }
-      : { method: 'DELETE' }
-  );
+  const response = await fetch(examplesUrl(projectId, versionId, axialCodeId), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(examples),
+  });
   if (!response.ok) {
-    throw new Error(`Could not save example (${response.status})`);
+    throw new Error(`Could not save examples (${response.status})`);
   }
 }
 

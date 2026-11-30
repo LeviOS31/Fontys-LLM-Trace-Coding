@@ -20,7 +20,8 @@ namespace AxialCodes.Features.GenerateAxialCodingResult;
 
 public class GenerateAxialCodingResultHandler
     : IRequestHandler<GenerateAxialCodingResultRequest, Result<GenerateAxialCodingResultResponse>>,
-        IRequestHandler<GenerateNegativeExampleRequest, Result<GenerateNegativeExampleResponse>>
+        IRequestHandler<GenerateNegativeExampleRequest, Result<GenerateNegativeExampleResponse>>,
+        IRequestHandler<FindAxialCodeExamplesRequest, Result<FindAxialCodeExamplesResponse>>
 {
     private static readonly ILogger Logger = Log.ForContext<GenerateAxialCodingResultHandler>();
 
@@ -250,6 +251,108 @@ public class GenerateAxialCodingResultHandler
         }
     }
 
+    // Looks up examples for one existing axial code: a judged positive trace from the code's own
+    // open codes, and a likely near-miss trace from the other open codes. Nothing is saved here;
+    // the user reviews the suggestions in the UI first.
+    public async ValueTask<Result<FindAxialCodeExamplesResponse>> Handle(
+        FindAxialCodeExamplesRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        // Permission + version validation, and the open codes used to build the negative pool
+        var openCodesResult = await _mediator.Send(
+            new GetVersionOpencodeQuery
+            {
+                ProjectId = request.ProjectId,
+                ProjectVersionId = request.ProjectVersionId,
+                UserId = request.UserId,
+            },
+            cancellationToken
+        );
+        if (openCodesResult.IsError)
+        {
+            return openCodesResult.ErrorCode!;
+        }
+
+        AxialCode? entity;
+        try
+        {
+            // Works for the active result and for an inactive (draft) one.
+            entity = await _dbContext
+                .AxialCodingResults.Where(r => r.ProjectVersionId == request.ProjectVersionId)
+                .SelectMany(r => r.AxialCodes)
+                .FirstOrDefaultAsync(c => c.AxialCodeId == request.AxialCodeId, cancellationToken);
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException)
+        {
+            Logger.Error(ex, "Error loading axial code {AxialCodeId}", request.AxialCodeId);
+            return ErrorCode.DatabaseError;
+        }
+        if (entity == null)
+        {
+            return ErrorCode.InvalidRequest;
+        }
+
+        var mapping = BuildOpenCodeMapping(openCodesResult.Value.Opencodes, out var openCodesPayload);
+        var idByTrace = mapping.ToDictionary(kvp => kvp.Value, kvp => kvp.Key);
+        var ownIds = entity
+            .TraceIds.Where(idByTrace.ContainsKey)
+            .Select(traceId => idByTrace[traceId])
+            .Distinct()
+            .ToList();
+        if (ownIds.Count == 0)
+        {
+            return new FindAxialCodeExamplesResponse();
+        }
+
+        var candidate = new AxialCodeLlmItem
+        {
+            Label = entity.Label,
+            Description = entity.Description,
+            Rationale = entity.Rationale ?? string.Empty,
+            JudgeGuidelines = entity.JudgeGuidelines ?? string.Empty,
+            PositiveExampleOpenCodeId = ownIds[0],
+            OpenCodeIds = ownIds,
+            Evidence = [],
+        };
+
+        var traceCache = new Dictionary<Guid, IReadOnlyList<TraceMessage>?>();
+
+        var positives = await FindPositiveExamplesAsync(
+            request.UserId,
+            request.ProjectId,
+            request.ProjectVersionId,
+            [candidate],
+            [0],
+            mapping,
+            traceCache,
+            cancellationToken
+        );
+        positives.TryGetValue(0, out var positive);
+
+        var negative = await FindRealNegativeAsync(
+            request.UserId,
+            request.ProjectId,
+            request.ProjectVersionId,
+            candidate,
+            openCodesPayload,
+            mapping,
+            traceCache,
+            cancellationToken
+        );
+
+        return new FindAxialCodeExamplesResponse
+        {
+            Positive = positive == null
+                ? null
+                : new ExampleSuggestion { Trace = positive.Trace, Reasoning = positive.Reasoning },
+            // Reasoning is left empty on purpose: the user explains why it is a near miss.
+            Negative = negative == null
+                ? null
+                : new ExampleSuggestion { Trace = negative.Trace, Reasoning = string.Empty },
+        };
+    }
+
     // Axial coding
     private sealed record OpenCodeLlmItem
     {
@@ -465,11 +568,11 @@ public class GenerateAxialCodingResultHandler
         }
 
         var verificationResult = await VerifyAxialCodesAsync(
-    userId,
-    candidates,
-    openCodesPayload,
-    cancellationToken
-);
+            userId,
+            candidates,
+            openCodesPayload,
+            cancellationToken
+        );
         if (verificationResult.IsError)
         {
             return verificationResult.ErrorCode!;
@@ -494,9 +597,9 @@ public class GenerateAxialCodingResultHandler
     }
 
     private static AxialCode BuildAxialCode(
-    AxialCodeLlmItem candidate,
-    Dictionary<int, Guid> mapping
-)
+        AxialCodeLlmItem candidate,
+        Dictionary<int, Guid> mapping
+    )
     {
         var axialCodeId = Guid.NewGuid();
 
@@ -665,11 +768,11 @@ public class GenerateAxialCodingResultHandler
     }
 
     private async Task<Result<HashSet<int>>> VerifyAxialCodesAsync(
-    Guid userId,
-    IReadOnlyList<AxialCodeLlmItem> axialCodes,
-    List<OpenCodeLlmItem> openCodes,
-    CancellationToken cancellationToken
-)
+        Guid userId,
+        IReadOnlyList<AxialCodeLlmItem> axialCodes,
+        List<OpenCodeLlmItem> openCodes,
+        CancellationToken cancellationToken
+    )
     {
         var candidates = axialCodes
             .Select(
@@ -927,13 +1030,13 @@ public class GenerateAxialCodingResultHandler
     }
 
     private async Task<IReadOnlyList<TraceMessage>?> LoadTraceMessagesCachedAsync(
-    Dictionary<Guid, IReadOnlyList<TraceMessage>?> cache,
-    Guid userId,
-    Guid projectId,
-    Guid projectVersionId,
-    Guid traceId,
-    CancellationToken cancellationToken
-)
+        Dictionary<Guid, IReadOnlyList<TraceMessage>?> cache,
+        Guid userId,
+        Guid projectId,
+        Guid projectVersionId,
+        Guid traceId,
+        CancellationToken cancellationToken
+    )
     {
         if (cache.TryGetValue(traceId, out var cached))
         {

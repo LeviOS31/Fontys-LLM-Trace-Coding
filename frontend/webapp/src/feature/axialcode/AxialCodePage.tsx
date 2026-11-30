@@ -2,9 +2,9 @@ import { useState, useMemo } from 'react';
 import { Box, Flex, Grid, Heading, Text } from '@radix-ui/themes';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
+  AxialCodeExamplesUpdate,
   AxialCodeNegativeExampleUpdate,
   CurrentAxialCodesResponse,
-  NegativeExample,
 } from '../../shared/api/axialCode.ts';
 import { QUERY_KEYS } from '../../shared/api/queryKeys.ts';
 import { LayoutDashboard } from 'lucide-react';
@@ -16,7 +16,7 @@ import InterpretationPanel from './components/InterpretationPanel/Interpretation
 import { useGetCurrentAxialCodesOfVersion } from './hooks/useGetCurrentAxialCodesOfVersion.ts';
 import { useGetOpenCodesByVersion } from './hooks/useGetOpenCodesByVersion.ts';
 import { useSaveAxialCodingResults } from './hooks/useSaveAxialCodingResults.ts';
-import { useUpdateNegativeExample } from './hooks/useUpdateNegativeExample.ts';
+import { useUpdateAxialCodeExamples } from './hooks/useUpdateAxialCodeExamples.ts';
 import SnapshotSummaryCard from './components/SnapshotSummaryCard.tsx';
 import AxialCodeList from './components/AxialCodeList.tsx';
 import { convertApiCodesToSnapshot } from '../../shared/util/convertApiCodesToSnapshot.ts';
@@ -105,7 +105,7 @@ export default function AxialCodePage() {
     versionId ?? '',
     isReady
   );
-  const { mutate: updateExample, isPending: isUpdatingExample } = useUpdateNegativeExample(
+  const { mutate: updateExamples, isPending: isUpdatingExample } = useUpdateAxialCodeExamples(
     projectId ?? '',
     versionId ?? ''
   );
@@ -238,35 +238,36 @@ export default function AxialCodePage() {
   // Snapshot codes are matched to API codes by display name (label).
   const editingCode = editing ? editingSource.find((c) => c.label === editing.name) : undefined;
 
-  const handleSaveExample = (example: NegativeExample | null) => {
+  const handleSaveExamples = (examples: AxialCodeExamplesUpdate) => {
     if (!editing || !editingCode) return;
+    const axialCodeId = editingCode.axialCodeId;
+    if (!axialCodeId) {
+      setExampleError('This axial code has no id, so its examples cannot be saved.');
+      return;
+    }
+
     const patch = {
-      negativeExampleTrace: example?.trace ?? '',
-      negativeExampleReasoning: example?.reasoning ?? '',
+      positiveExampleTrace: examples.positive?.trace ?? '',
+      positiveExampleReasoning: examples.positive?.reasoning ?? '',
+      negativeExampleTrace: examples.negative?.trace ?? '',
+      negativeExampleReasoning: examples.negative?.reasoning ?? '',
     };
     const apply = (codes: ApiAxialCode[]) =>
-      codes.map((c) => (c.label === editing.name ? { ...c, ...patch } : c));
+      codes.map((c) => (c.axialCodeId === axialCodeId ? { ...c, ...patch } : c));
 
-    // Version B is a local draft until approved, so no request is needed yet.
-    if (editing.snap === 'B') {
-      setDraftAxialCodes((prev) => (prev ? apply(prev) : prev));
-      closeEditor();
-      return;
-    }
-
-    if (!editingCode.axialCodeId) {
-      setExampleError('This axial code has no id, so its example cannot be saved.');
-      return;
-    }
-
-    updateExample(
-      { axialCodeId: editingCode.axialCodeId, example },
+    // Version B's codes already exist as an inactive result, so both versions save right away.
+    updateExamples(
+      { axialCodeId, examples },
       {
         onSuccess: () => {
-          queryClient.setQueryData<CurrentAxialCodesResponse>(
-            QUERY_KEYS.axialCoding.currentAxialCodesOfVersion(versionId),
-            (old) => (old ? { ...old, axialCodes: apply(old.axialCodes) } : old)
-          );
+          if (editing.snap === 'B') {
+            setDraftAxialCodes((prev) => (prev ? apply(prev) : prev));
+          } else {
+            queryClient.setQueryData<CurrentAxialCodesResponse>(
+              QUERY_KEYS.axialCoding.currentAxialCodesOfVersion(versionId),
+              (old) => (old ? { ...old, axialCodes: apply(old.axialCodes) } : old)
+            );
+          }
           closeEditor();
         },
         onError: (error) => setExampleError(error.message),
@@ -383,7 +384,7 @@ export default function AxialCodePage() {
             code={editingCode}
             isSaving={isUpdatingExample}
             saveError={exampleError}
-            onSave={handleSaveExample}
+            onSave={handleSaveExamples}
             onClose={closeEditor}
           />
         )}

@@ -9,7 +9,7 @@ import {
   Tabs,
   Text,
 } from '@radix-ui/themes';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pencil, Plus, X } from 'lucide-react';
 import type {
   AxialCodeSnapshotCode,
   AxialCodeSnapshotExample,
@@ -17,6 +17,7 @@ import type {
 } from '../../../shared/types/axialCodeSnapshotCode.ts';
 import styles from '../components/AxialCodeCard/AxialCodeCard.module.css';
 import AxialCodeExampleConversation from './AxialCodeExampleConversation.tsx';
+import { useAxialCodeExamples } from './AxialCodeExamplesContext.ts';
 
 const VISIBLE_OPEN_CODES = 4;
 
@@ -155,16 +156,25 @@ function ExampleView({
   );
 }
 
-function ExamplesPanel({ code }: { readonly code: AxialCodeSnapshotCode }) {
+function ExamplesPanel({
+  code,
+  snap,
+}: {
+  readonly code: AxialCodeSnapshotCode;
+  readonly snap: 'A' | 'B';
+}) {
+  const examples = useAxialCodeExamples();
+  const canEdit = examples !== null;
   const { positiveExample, negativeExample } = code;
   const [kind, setKind] = useState<'positive' | 'negative'>(
     positiveExample ? 'positive' : 'negative'
   );
+  const showSwitch = canEdit || Boolean(positiveExample && negativeExample);
   const active = kind === 'positive' ? positiveExample : negativeExample;
 
   return (
     <Flex direction="column" gap="3">
-      {positiveExample && negativeExample && (
+      {showSwitch && (
         <SegmentedControl.Root
           size="1"
           value={kind}
@@ -178,14 +188,60 @@ function ExamplesPanel({ code }: { readonly code: AxialCodeSnapshotCode }) {
           </SegmentedControl.Item>
         </SegmentedControl.Root>
       )}
+
       {active && <ExampleView example={active} kind={kind} />}
+
+      {kind === 'positive' && !positiveExample && (
+        <Text size="2" color="gray">
+          This code has no positive example.
+        </Text>
+      )}
+
+      {kind === 'negative' && negativeExample && canEdit && (
+        <Box>
+          <Button size="1" variant="soft" onClick={() => examples.openEditor(snap, code.name)}>
+            <Pencil size={12} aria-hidden />
+            Edit negative example
+          </Button>
+        </Box>
+      )}
+
+      {kind === 'negative' && !negativeExample && canEdit && (
+        <Flex
+          direction="column"
+          gap="2"
+          align="start"
+          p="3"
+          data-testid="axial-code-negative-example-empty"
+          style={{ border: '1px dashed var(--gray-7)', borderRadius: 'var(--radius-2)' }}
+        >
+          <Text size="2" weight="bold">
+            No negative example yet
+          </Text>
+          <Text size="2" color="gray">
+            A counterexample helps the judge recognise near misses that look like this code but are
+            not. It is optional, and you can change it later.
+          </Text>
+          <Button size="1" onClick={() => examples.openEditor(snap, code.name)}>
+            <Plus size={12} aria-hidden />
+            Add negative example
+          </Button>
+        </Flex>
+      )}
     </Flex>
   );
 }
 
 // ---------- Expanded section ----------
 
-export default function AxialCodeDetails({ code }: { readonly code: AxialCodeSnapshotCode }) {
+export default function AxialCodeDetails({
+  code,
+  snap,
+}: {
+  readonly code: AxialCodeSnapshotCode;
+  readonly snap: 'A' | 'B';
+}) {
+  const canEdit = useAxialCodeExamples() !== null;
   const hasExamples = Boolean(code.positiveExample || code.negativeExample);
   const openCodeTotal = code.justifications?.length ?? code.openCodeCount;
 
@@ -216,7 +272,7 @@ export default function AxialCodeDetails({ code }: { readonly code: AxialCodeSna
 
   return (
     <Box pt="3" style={{ borderTop: '1px dashed var(--gray-5)' }}>
-      {hasExamples ? (
+      {hasExamples || canEdit ? (
         <Tabs.Root defaultValue="overview">
           <Tabs.List size="1">
             <Tabs.Trigger value="overview" style={{ fontWeight: 700 }}>
@@ -224,12 +280,17 @@ export default function AxialCodeDetails({ code }: { readonly code: AxialCodeSna
             </Tabs.Trigger>
             <Tabs.Trigger value="examples" style={{ fontWeight: 700 }}>
               Examples
+              {canEdit && !code.negativeExample && (
+                <Badge size="1" variant="soft" ml="2">
+                  Add
+                </Badge>
+              )}
             </Tabs.Trigger>
           </Tabs.List>
           <Box pt="3">
             <Tabs.Content value="overview">{overview}</Tabs.Content>
             <Tabs.Content value="examples">
-              <ExamplesPanel code={code} />
+              <ExamplesPanel code={code} snap={snap} />
             </Tabs.Content>
           </Box>
         </Tabs.Root>

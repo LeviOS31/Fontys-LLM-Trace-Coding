@@ -67,20 +67,22 @@ public class SaveAxialCodesHandler : IRequestHandler<SaveAxialCodesRequest, Resu
 
             var negativeExamples = request.NegativeExamples.ToList();
             var axialCodes = targetResult.AxialCodes.ToList();
+
             if (
-                negativeExamples.Count != axialCodes.Count
-                || negativeExamples.Select(example => example.AxialCodeId).Distinct().Count() != negativeExamples.Count
+                negativeExamples.Select(example => example.AxialCodeId).Distinct().Count()
+                != negativeExamples.Count
             )
             {
                 return ErrorCode.InvalidRequest;
             }
 
             var examplesById = negativeExamples.ToDictionary(example => example.AxialCodeId);
+
             foreach (var axialCode in axialCodes)
             {
                 if (!examplesById.TryGetValue(axialCode.AxialCodeId, out var example))
                 {
-                    return ErrorCode.InvalidRequest;
+                    continue;
                 }
 
                 if (

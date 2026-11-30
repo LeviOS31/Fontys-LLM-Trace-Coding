@@ -482,50 +482,24 @@ public class GenerateAxialCodingResultHandler
             return ErrorCode.LlmError;
         }
 
-        // Examples are only searched for codes that passed the audit.
-        var traceCache = new Dictionary<Guid, IReadOnlyList<TraceMessage>?>();
-        var positives = await FindPositiveExamplesAsync(
-            userId,
-            projectId,
-            projectVersionId,
-            candidates,
-            supported,
-            mapping,
-            traceCache,
-            cancellationToken
-        );
-
-        // Sequential on purpose: every LLM call reads the config through a scoped DbContext,
-        // which does not allow concurrent use.
         var acceptedAxialCodes = new List<AxialCode>();
+
         foreach (var index in supported.OrderBy(i => i))
         {
             var candidate = candidates[index];
-            var positive = positives.GetValueOrDefault(index);
-            var negative = await FindRealNegativeAsync(
-                userId,
-                projectId,
-                projectVersionId,
-                candidate,
-                openCodesPayload,
-                mapping,
-                traceCache,
-                cancellationToken
-            );
-            acceptedAxialCodes.Add(BuildAxialCode(candidate, mapping, positive, negative));
+            acceptedAxialCodes.Add(BuildAxialCode(candidate, mapping));
         }
 
         return Result.Success<IEnumerable<AxialCode>>(acceptedAxialCodes);
     }
 
     private static AxialCode BuildAxialCode(
-        AxialCodeLlmItem candidate,
-        Dictionary<int, Guid> mapping,
-        ExampleResult? positive,
-        ExampleResult? negative
-    )
+    AxialCodeLlmItem candidate,
+    Dictionary<int, Guid> mapping
+)
     {
         var axialCodeId = Guid.NewGuid();
+
         return new AxialCode
         {
             AxialCodeId = axialCodeId,
@@ -533,12 +507,14 @@ public class GenerateAxialCodingResultHandler
             Description = candidate.Description.Trim(),
             Rationale = candidate.Rationale.Trim(),
             JudgeGuidelines = candidate.JudgeGuidelines.Trim(),
-            PositiveExampleTrace = positive?.Trace,
-            PositiveExampleReasoning = positive?.Reasoning,
-            NegativeExampleTrace = negative?.Trace,
+
+            PositiveExampleTrace = null,
+            PositiveExampleReasoning = null,
+            NegativeExampleTrace = null,
             NegativeExampleReasoning = null,
+
             TraceIds = candidate.OpenCodeIds.Select(id => mapping[id]).Distinct().ToArray(),
-            // Open codes are keyed by trace; keep one justification per open code.
+
             OpenCodeJustifications = candidate
                 .Evidence.Select(evidence => new AxialCodeOpenCodeJustification
                 {
@@ -549,6 +525,7 @@ public class GenerateAxialCodingResultHandler
                 })
                 .DistinctBy(justification => justification.TraceId)
                 .ToList(),
+
             AxialCodingResultId = Guid.Empty,
             AxialCodingResult = null,
         };

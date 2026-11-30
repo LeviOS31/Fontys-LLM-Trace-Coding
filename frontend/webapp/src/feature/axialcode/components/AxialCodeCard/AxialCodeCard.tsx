@@ -139,7 +139,7 @@ export default function AxialCodeCard({ code, onHover, snap }: AxialCodeCardProp
             />
           </Box>
 
-          {expanded && <AxialCodeDetails code={code} />}
+          {expanded && <AxialCodeDetails code={code} snap={snap} />}
 
           <Text
             asChild

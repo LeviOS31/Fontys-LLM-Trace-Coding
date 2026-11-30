@@ -143,4 +143,51 @@ export async function getCurrentAxialCodesOfVersion(
   };
 }
 
+export async function updateNegativeExamples(
+  projectId: string,
+  versionId: string,
+  negativeExamples: AxialCodeNegativeExampleUpdate[]
+): Promise<void> {
+  // Replace this with your existing request helper.
+  const response = await fetch(
+    `/api/projects/${projectId}/versions/${versionId}/axial-codes/negative-examples`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ negativeExamples }),
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Could not save examples (${response.status})`);
+  }
+}
+
+export type NegativeExample = {
+  trace: string;
+  reasoning: string;
+};
+
+export async function updateNegativeExample(
+  projectId: string,
+  versionId: string,
+  axialCodeId: string,
+  example: NegativeExample | null
+): Promise<void> {
+  // Replace with your existing request helper.
+  const url = `/api/projects/${projectId}/versions/${versionId}/axial-codes/${axialCodeId}/negative-example`;
+  const response = await fetch(
+    url,
+    example
+      ? {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(example),
+        }
+      : { method: 'DELETE' }
+  );
+  if (!response.ok) {
+    throw new Error(`Could not save example (${response.status})`);
+  }
+}
+
 export { BASE_URL };

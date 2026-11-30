@@ -102,13 +102,13 @@ export default function NegativeExampleModal({
               <Info size={16} />
             </Callout.Icon>
             <Callout.Text>
-              <Text as="div" weight="bold" mb="1">
+              <Text as="span" weight="bold" style={{ display: 'block', marginBottom: 4 }}>
                 Why add a negative example?
               </Text>
               A negative example is a conversation that looks related to this code but does not show
               the behavior. Together with the positive example, it tells the judge where the code
               ends, which reduces false positives on near misses.
-              <Text as="div" mt="2">
+              <Text as="span" style={{ display: 'block', marginTop: 8 }}>
                 Generated codes start without one. It is optional, and you can change or remove it
                 at any time, for example when you notice the judge applying this code too broadly.
               </Text>

@@ -433,6 +433,22 @@ export const options = {
   },
 };
 
+export function setup() {
+  const url = `${baseUrl}/v1/projects`;
+  const response = http.get(url, {
+    tags: { name: "API readiness check" },
+    timeout: "5s",
+  });
+
+  if (response.status < 200 || response.status >= 300) {
+    const result =
+      response.status === 0 ? "no response" : `HTTP ${response.status}`;
+    throw new Error(
+      `k6 API readiness check failed: GET ${url} returned ${result}. Start the API or set K6_BASE_URL to its listening address.`,
+    );
+  }
+}
+
 function request(operationId, path, body) {
   const operation = operationById[operationId];
   const params = {
@@ -456,6 +472,15 @@ function request(operationId, path, body) {
       `${baseUrl}${path}`,
       body === undefined ? null : JSON.stringify(body),
       params,
+    );
+  }
+
+  if (response.status < 200 || response.status >= 300) {
+    const details = response.body
+      ? response.body.slice(0, 500)
+      : "(no response body)";
+    console.error(
+      `${operation.method} ${path} returned HTTP ${response.status}: ${details}`,
     );
   }
 
@@ -491,8 +516,8 @@ function requiredValue(value, label) {
 function formFile(contents, filename, contentType) {
   return {
     multipart: {
-      Name: filename.replace(/\.[^.]+$/, ""),
-      File: http.file(contents, filename, contentType),
+      name: filename.replace(/\.[^.]+$/, ""),
+      file: http.file(contents, filename, contentType),
     },
   };
 }

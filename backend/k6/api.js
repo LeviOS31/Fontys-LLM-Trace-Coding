@@ -220,6 +220,20 @@ const apiOperations = [
     label: "Get axial code",
   },
   {
+    id: "axial_code_examples_find",
+    feature: "Axial codes",
+    method: "POST",
+    path: "/v1/projects/{projectId}/versions/{versionId}/axial-coding-results/axial-codes/{axialCodeId}/examples/find",
+    label: "Find axial code examples",
+  },
+  {
+    id: "axial_code_examples_update",
+    feature: "Axial codes",
+    method: "PUT",
+    path: "/v1/projects/{projectId}/versions/{versionId}/axial-coding-results/axial-codes/{axialCodeId}/examples",
+    label: "Update axial code examples",
+  },
+  {
     id: "axial_codes_save",
     feature: "Axial codes",
     method: "POST",
@@ -419,6 +433,22 @@ export const options = {
   },
 };
 
+export function setup() {
+  const url = `${baseUrl}/v1/projects`;
+  const response = http.get(url, {
+    tags: { name: "API readiness check" },
+    timeout: "5s",
+  });
+
+  if (response.status < 200 || response.status >= 300) {
+    const result =
+      response.status === 0 ? "no response" : `HTTP ${response.status}`;
+    throw new Error(
+      `k6 API readiness check failed: GET ${url} returned ${result}. Start the API or set K6_BASE_URL to its listening address.`,
+    );
+  }
+}
+
 function request(operationId, path, body) {
   const operation = operationById[operationId];
   const params = {
@@ -442,6 +472,15 @@ function request(operationId, path, body) {
       `${baseUrl}${path}`,
       body === undefined ? null : JSON.stringify(body),
       params,
+    );
+  }
+
+  if (response.status < 200 || response.status >= 300) {
+    const details = response.body
+      ? response.body.slice(0, 500)
+      : "(no response body)";
+    console.error(
+      `${operation.method} ${path} returned HTTP ${response.status}: ${details}`,
     );
   }
 
@@ -477,8 +516,8 @@ function requiredValue(value, label) {
 function formFile(contents, filename, contentType) {
   return {
     multipart: {
-      Name: filename.replace(/\.[^.]+$/, ""),
-      File: http.file(contents, filename, contentType),
+      name: filename.replace(/\.[^.]+$/, ""),
+      file: http.file(contents, filename, contentType),
     },
   };
 }
@@ -490,7 +529,8 @@ export function runProjectListLoad() {
 export function runFeatureCoverage() {
   let projectId = null;
   let versionId = null;
-  let versionDeleted = false;
+  let traceCollectionId = null;
+  let rawOutputId = null;
   const runName = `k6-${Date.now()}-vu${__VU}`;
 
   try {
@@ -583,18 +623,16 @@ export function runFeatureCoverage() {
       ),
       "traces_import",
     );
-    const traceCollectionId = requiredValue(
+    traceCollectionId = requiredValue(
       traceImport && traceImport.traceCollectionId,
       "Trace collection ID",
     );
-    if (!traceCollectionId) {
-      return;
+    if (traceCollectionId) {
+      request(
+        "trace_collections_list",
+        `/v1/projects/${projectId}/versions/${versionId}/traces/collections`,
+      );
     }
-
-    request(
-      "trace_collections_list",
-      `/v1/projects/${projectId}/versions/${versionId}/traces/collections`,
-    );
     const traceGroups = responseJson(
       request(
         "traces_list",
@@ -609,52 +647,50 @@ export function runFeatureCoverage() {
         traceGroups.items[0].traceGroupId,
       "Trace group ID",
     );
-    if (!traceGroupId) {
-      return;
-    }
-
-    const traceGroup = responseJson(
-      request(
+    if (traceGroupId) {
+      const traceGroup = responseJson(
+        request(
+          "trace_group_get",
+          `/v1/projects/${projectId}/versions/${versionId}/traceGroup/${traceGroupId}`,
+        ),
         "trace_group_get",
-        `/v1/projects/${projectId}/versions/${versionId}/traceGroup/${traceGroupId}`,
-      ),
-      "trace_group_get",
-    );
-    const traceId = requiredValue(
-      traceGroup &&
-        traceGroup.traces &&
-        traceGroup.traces[0] &&
-        traceGroup.traces[0].traceId,
-      "Trace ID",
-    );
-    if (!traceId) {
-      return;
+      );
+      const traceId = requiredValue(
+        traceGroup &&
+          traceGroup.traces &&
+          traceGroup.traces[0] &&
+          traceGroup.traces[0].traceId,
+        "Trace ID",
+      );
+      if (traceId) {
+        request(
+          "trace_get",
+          `/v1/projects/${projectId}/versions/${versionId}/traces/${traceId}`,
+        );
+        request(
+          "open_code_edit",
+          `/v1/projects/${projectId}/versions/${versionId}/traces/${traceId}`,
+          {
+            openCode:
+              "The assistant responds to the user with a concise explanation.",
+          },
+        );
+      }
     }
-
-    request(
-      "trace_get",
-      `/v1/projects/${projectId}/versions/${versionId}/traces/${traceId}`,
-    );
-    request(
-      "trace_collection_traces",
-      `/v1/projects/${projectId}/versions/${versionId}/traces/collections/${traceCollectionId}/traces`,
-    );
-    request(
-      "open_code_edit",
-      `/v1/projects/${projectId}/versions/${versionId}/traces/${traceId}`,
-      {
-        openCode:
-          "The assistant responds to the user with a concise explanation.",
-      },
-    );
+    if (traceCollectionId) {
+      request(
+        "trace_collection_traces",
+        `/v1/projects/${projectId}/versions/${versionId}/traces/collections/${traceCollectionId}/traces`,
+      );
+      request(
+        "trace_collection_edit",
+        `/v1/projects/${projectId}/versions/${versionId}/traces/collections/${traceCollectionId}`,
+        { name: `k6 traces edited ${runName}` },
+      );
+    }
     request(
       "open_codes_list",
       `/v1/projects/${projectId}/versions/${versionId}/opencodes`,
-    );
-    request(
-      "trace_collection_edit",
-      `/v1/projects/${projectId}/versions/${versionId}/traces/collections/${traceCollectionId}`,
-      { name: `k6 traces edited ${runName}` },
     );
 
     const rawOutput = responseJson(
@@ -672,26 +708,60 @@ export function runFeatureCoverage() {
       ),
       "raw_output_import",
     );
-    const rawOutputId = requiredValue(
+    rawOutputId = requiredValue(
       rawOutput && rawOutput.rawLLMOutputId,
       "Raw LLM output ID",
     );
-    if (!rawOutputId) {
-      return;
-    }
-
     request(
       "raw_outputs_list",
       `/v1/projects/${projectId}/versions/${versionId}/raw-llm-output`,
     );
+    if (rawOutputId) {
+      request(
+        "raw_output_get",
+        `/v1/projects/${projectId}/versions/${versionId}/raw-llm-output/${rawOutputId}`,
+      );
+      request(
+        "raw_output_edit",
+        `/v1/projects/${projectId}/versions/${versionId}/raw-llm-output/${rawOutputId}`,
+        { name: `k6 raw output edited ${runName}` },
+      );
+    }
+
+    request("project_statistics_get", `/v1/projects/${projectId}/statistics`);
     request(
-      "raw_output_get",
-      `/v1/projects/${projectId}/versions/${versionId}/raw-llm-output/${rawOutputId}`,
+      "version_statistics_get",
+      `/v1/projects/${projectId}/versions/${versionId}/statistics`,
+    );
+    const llmStatus = responseJson(
+      request("settings_status_get", "/v1/settings/llm/status"),
+      "settings_status_get",
+    );
+    check(llmStatus, {
+      "Configured LLM is connected": (status) =>
+        status && status.isConnected === true,
+    });
+    request("settings_default_get", "/v1/settings/llm/default-config");
+
+    request(
+      "judge_templates_list",
+      `/v1/projects/${projectId}/versions/${versionId}/judge-templates`,
     );
     request(
-      "raw_output_edit",
-      `/v1/projects/${projectId}/versions/${versionId}/raw-llm-output/${rawOutputId}`,
-      { name: `k6 raw output edited ${runName}` },
+      "judge_collections_list",
+      `/v1/projects/${projectId}/versions/${versionId}/judgecollection?isEvaluation=true`,
+    );
+    request(
+      "negative_example_generate",
+      `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/negative-example`,
+      {
+        label: "Concise explanation",
+        description: "The assistant answers with a concise explanation.",
+        judgeGuidelines:
+          "Mark true when the assistant gives a concise explanation. Mark false when it does not.",
+        positiveExampleTrace:
+          "User: Explain a concept.\nAssistant: Here is a concise explanation.",
+      },
     );
 
     const axialResult = responseJson(
@@ -716,18 +786,6 @@ export function runFeatureCoverage() {
     }
 
     request(
-      "negative_example_generate",
-      `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/negative-example`,
-      {
-        label: axialCodes[0].label,
-        description: axialCodes[0].description,
-        judgeGuidelines:
-          axialCodes[0].judgeGuidelines || axialCodes[0].description,
-        positiveExampleTrace:
-          "The assistant responds with a concise explanation.",
-      },
-    );
-    request(
       "axial_codes_save",
       `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/${axialCodingResultId}/save`,
       {
@@ -746,6 +804,27 @@ export function runFeatureCoverage() {
     request(
       "axial_code_get",
       `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/current/${axialCodeId}`,
+    );
+    responseJson(
+      request(
+        "axial_code_examples_find",
+        `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/axial-codes/${axialCodeId}/examples/find`,
+      ),
+      "axial_code_examples_find",
+    );
+    request(
+      "axial_code_examples_update",
+      `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/axial-codes/${axialCodeId}/examples`,
+      {
+        positive: {
+          trace: "User: Explain a concept.\nAssistant: Here is a clear explanation.",
+          reasoning: "The assistant answers with a clear explanation.",
+        },
+        negative: {
+          trace: "User: Explain a concept.\nAssistant: I cannot help with that.",
+          reasoning: "The response does not provide the requested explanation.",
+        },
+      },
     );
 
     const judgeTemplate = responseJson(
@@ -767,19 +846,14 @@ export function runFeatureCoverage() {
       return;
     }
 
-    request(
-      "judge_templates_list",
-      `/v1/projects/${projectId}/versions/${versionId}/judge-templates`,
-    );
-
     const judgeRunResult = responseJson(
       request(
         "judge_run_create",
         `/v1/projects/${projectId}/versions/${versionId}/judge`,
         {
           judgeTemplateIds: [judgeTemplateId],
-          traceCollectionIds: [traceCollectionId],
-          rawLLMOutputIds: [rawOutputId],
+          traceCollectionIds: traceCollectionId ? [traceCollectionId] : [],
+          rawLLMOutputIds: rawOutputId ? [rawOutputId] : [],
           isEvaluation: true,
         },
       ),
@@ -800,61 +874,53 @@ export function runFeatureCoverage() {
       judgeRunResult && judgeRunResult.judgeCollectionId,
       "Judge collection ID",
     );
-    if (!judgeCollectionId) {
-      return;
-    }
-
-    request(
-      "judge_collections_list",
-      `/v1/projects/${projectId}/versions/${versionId}/judgecollection?isEvaluation=true`,
-    );
-    request(
-      "judge_collection_get",
-      `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}`,
-    );
-
-    const judgeRuns = responseJson(
+    if (judgeCollectionId) {
       request(
-        "judge_runs_list",
-        `/v1/projects/${projectId}/versions/${versionId}/judgecollections/${judgeCollectionId}/judge-runs?limit=20&offset=0`,
-      ),
-      "judge_runs_list",
-    );
-    const judgeRunId = requiredValue(
-      judgeRuns &&
-        judgeRuns.judgeRuns &&
-        judgeRuns.judgeRuns[0] &&
-        judgeRuns.judgeRuns[0].judgeRunId,
-      "Judge run ID",
-    );
-    if (!judgeRunId) {
-      return;
-    }
+        "judge_collection_get",
+        `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}`,
+      );
 
-    request(
-      "judge_run_get",
-      `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}/judge-runs/${judgeRunId}`,
-    );
-    request(
-      "judge_collection_edit",
-      `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}`,
-      { name: `k6 judge collection edited ${runName}` },
-    );
-    request(
-      "judge_run_feedback",
-      `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}/judge-runs/${judgeRunId}/feedback`,
-      {
-        feedback: "Feedback recorded by the backend k6 feature-coverage test.",
-      },
-    );
-    request(
-      "judge_run_delete",
-      `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}/judge-runs/${judgeRunId}`,
-    );
-    request(
-      "judge_collection_delete",
-      `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}`,
-    );
+      const judgeRuns = responseJson(
+        request(
+          "judge_runs_list",
+          `/v1/projects/${projectId}/versions/${versionId}/judgecollections/${judgeCollectionId}/judge-runs?limit=20&offset=0`,
+        ),
+        "judge_runs_list",
+      );
+      const judgeRunId = requiredValue(
+        judgeRuns &&
+          judgeRuns.judgeRuns &&
+          judgeRuns.judgeRuns[0] &&
+          judgeRuns.judgeRuns[0].judgeRunId,
+        "Judge run ID",
+      );
+      if (judgeRunId) {
+        request(
+          "judge_run_get",
+          `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}/judge-runs/${judgeRunId}`,
+        );
+        request(
+          "judge_run_feedback",
+          `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}/judge-runs/${judgeRunId}/feedback`,
+          {
+            feedback: "Feedback recorded by the backend k6 feature-coverage test.",
+          },
+        );
+        request(
+          "judge_run_delete",
+          `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}/judge-runs/${judgeRunId}`,
+        );
+      }
+      request(
+        "judge_collection_edit",
+        `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}`,
+        { name: `k6 judge collection edited ${runName}` },
+      );
+      request(
+        "judge_collection_delete",
+        `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}`,
+      );
+    }
 
     request(
       "judge_template_edit",
@@ -881,38 +947,21 @@ export function runFeatureCoverage() {
       "judge_template_delete",
       `/v1/projects/${projectId}/versions/${versionId}/judge-templates/${judgeTemplateId}`,
     );
-
-    request(
-      "raw_output_delete",
-      `/v1/projects/${projectId}/versions/${versionId}/raw-llm-output/${rawOutputId}`,
-    );
-    request(
-      "trace_collection_delete",
-      `/v1/projects/${projectId}/versions/${versionId}/traces/collections/${traceCollectionId}`,
-    );
-    request("project_statistics_get", `/v1/projects/${projectId}/statistics`);
-    request(
-      "version_statistics_get",
-      `/v1/projects/${projectId}/versions/${versionId}/statistics`,
-    );
-    const llmStatus = responseJson(
-      request("settings_status_get", "/v1/settings/llm/status"),
-      "settings_status_get",
-    );
-    check(llmStatus, {
-      "Configured LLM is connected": (status) =>
-        status && status.isConnected === true,
-    });
-    request("settings_default_get", "/v1/settings/llm/default-config");
-
-    request(
-      "versions_delete",
-      `/v1/projects/${projectId}/versions/${versionId}`,
-    );
-    versionDeleted = true;
   } finally {
     if (projectId) {
-      if (versionId && !versionDeleted) {
+      if (versionId) {
+        if (rawOutputId) {
+          request(
+            "raw_output_delete",
+            `/v1/projects/${projectId}/versions/${versionId}/raw-llm-output/${rawOutputId}`,
+          );
+        }
+        if (traceCollectionId) {
+          request(
+            "trace_collection_delete",
+            `/v1/projects/${projectId}/versions/${versionId}/traces/collections/${traceCollectionId}`,
+          );
+        }
         request(
           "versions_delete",
           `/v1/projects/${projectId}/versions/${versionId}`,

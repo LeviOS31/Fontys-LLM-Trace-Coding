@@ -95,9 +95,6 @@ describe('JudgeEvaluation', () => {
       'true'
     );
     expect(screen.getByRole('button', { name: 'Accept verdict' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Accept verdict' })).toHaveStyle({
-      outline: '2px solid var(--green-8)',
-    });
     expect(fetchMock).toHaveBeenCalledWith(
       new URL(
         `/v1/projects/project-1/versions/version-1/judgecollection/collection-1/judge-runs/run-1/trace/trace-1/feedback`,

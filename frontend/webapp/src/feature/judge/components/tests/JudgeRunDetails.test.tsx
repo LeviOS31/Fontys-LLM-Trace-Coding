@@ -57,7 +57,19 @@ function renderDetails(
     status: 404,
   }
 ) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(feedbackResponse));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ judgedTraceFeedbackId: 'feedback-1' }),
+        };
+      }
+      return feedbackResponse;
+    })
+  );
   const props: React.ComponentProps<typeof JudgeRunDetails> = {
     run,
     judgeCollectionId: 'collection-1',

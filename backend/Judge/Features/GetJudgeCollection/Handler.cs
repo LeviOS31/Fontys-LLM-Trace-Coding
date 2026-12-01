@@ -47,6 +47,11 @@ namespace Judge.Features.GetJudgeCollection
                     .Where(c => c.JudgeCollectionId == request.JudgeCollectionId)
                     .FirstOrDefaultAsync(cancellationToken);
 
+                if (judgecollection is null)
+                {
+                    return ErrorCode.EntityNotFound;
+                }
+
                 return new GetJudgeCollectionResponse
                 {
                     JudgeCollectionId = judgecollection.JudgeCollectionId,

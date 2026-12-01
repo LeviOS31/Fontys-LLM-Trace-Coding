@@ -5,9 +5,11 @@ import { isOk, isTrue, type JudgeResult } from '../hooks/judgeUtils';
 export default function ResultCard({
   result,
   onOpen,
+  isEvaluated = false,
 }: {
   readonly result: JudgeResult;
   readonly onOpen: () => void;
+  readonly isEvaluated?: boolean;
 }) {
   return (
     <Card asChild>
@@ -34,6 +36,11 @@ export default function ResultCard({
               >{result.traceId}</p>
             </Box>
             <Flex gap="2">
+              {isEvaluated && (
+                <Badge color="blue" variant="soft" size="2">
+                  Evaluated
+                </Badge>
+              )}
               <Badge color={isTrue(result) ? 'green' : 'red'} variant="soft" size="2">
                 Verdict: {result.verdict ?? '–'}
               </Badge>

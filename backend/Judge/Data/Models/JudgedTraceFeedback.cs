@@ -13,9 +13,9 @@ namespace Judge.Data.Models
         public required JudgeRun judgeRun { get; init; }
         public required Guid JudgeTemplateId { get; init; }
         public required Guid TraceId { get; init; }
-        public required bool VerdictFeedback { get; init; }
-        public required bool ReasoningFeedback { get; init; }
-        public string ReasoningFeedbackText { get; init; }
+        public required bool VerdictFeedback { get; set; }
+        public required bool ReasoningFeedback { get; set; }
+        public required string ReasoningFeedbackText { get; set; }
     }
 
     internal sealed class JudgedTraceFeedbackEntityConfiguration: IEntityTypeConfiguration<JudgedTraceFeedback>

@@ -395,7 +395,9 @@ export default function JudgePage() {
 
       {selectedRun && selectedCollection ? (
         <JudgeRunDetails
+          key={selectedRun.judgeRunId}
           run={selectedRun}
+          judgeCollectionId={selectedCollection.judgeCollectionId}
           projectId={projectId}
           versionId={versionId}
           results={results}

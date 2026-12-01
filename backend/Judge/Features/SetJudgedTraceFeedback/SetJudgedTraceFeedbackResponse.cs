@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Judge.Features.SetJudgedTraceFeedback
 {
-    public sealed class SetJudgedTraceFeedbackResponse
+    public record SetJudgedTraceFeedbackResponse
     {
         public required Guid JudgedTraceFeedbackId { get; init; }
 

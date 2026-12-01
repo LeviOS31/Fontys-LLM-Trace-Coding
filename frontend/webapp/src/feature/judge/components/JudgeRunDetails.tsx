@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Box, Button, Card, Code, Flex, Grid, SegmentedControl, Text } from '@radix-ui/themes';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, Copy } from 'lucide-react';
+import { getEvaluatedTraceIds } from '../../../shared/api/judgeFeedback';
 import {
   formatDate,
   formatPercent,
@@ -11,13 +13,14 @@ import {
 import ResultCard from './ResultCard';
 import { SectionHead, SummaryStat } from './Primitives';
 import JudgeTraceDialog from './JudgeTraceDialog';
-import JudgeEvaluation from './JudgeEvalutation';
+import JudgeEvaluation, { type JudgeEvaluationFeedback } from './JudgeEvalutation';
 import styles from './JudgeRunPanel.module.css';
 
 type View = 'formatted' | 'raw';
 
 type Props = {
   readonly run: JudgeRunListItem;
+  readonly judgeCollectionId: string;
   readonly projectId: string;
   readonly versionId: string;
   readonly results: JudgeResult[] | null;
@@ -28,6 +31,7 @@ type Props = {
 
 export default function JudgeRunDetails({
   run,
+  judgeCollectionId,
   projectId,
   versionId,
   results,
@@ -39,6 +43,36 @@ export default function JudgeRunDetails({
   const [copied, setCopied] = useState(false);
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const [evaluatingResults, setEvaluatingResults] = useState(false);
+  const [evaluationTraceId, setEvaluationTraceId] = useState<string | null>(null);
+  const [newlyEvaluatedTraceIds, setNewlyEvaluatedTraceIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [savedFeedbackByTraceId, setSavedFeedbackByTraceId] = useState<
+    Record<string, JudgeEvaluationFeedback>
+  >({});
+
+  const feedbackQuery = useQuery({
+    queryKey: ['judgeEvaluationFeedback', projectId, versionId, judgeCollectionId, run.judgeRunId],
+    queryFn: ({ signal }) =>
+      getEvaluatedTraceIds(
+        { projectId, versionId, judgeCollectionId, judgeRunId: run.judgeRunId },
+        signal
+      ),
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+  });
+
+  const evaluatedTraceIds = useMemo(() => {
+    const traceIds = new Set(feedbackQuery.data ?? []);
+    newlyEvaluatedTraceIds.forEach((traceId) => traceIds.add(traceId));
+    return traceIds;
+  }, [feedbackQuery.data, newlyEvaluatedTraceIds]);
+  const markTraceEvaluated = (traceId: string, feedback: JudgeEvaluationFeedback) => {
+    setNewlyEvaluatedTraceIds((current) => new Set(current).add(traceId));
+    setSavedFeedbackByTraceId((current) => ({ ...current, [traceId]: feedback }));
+  };
 
   const stats = statsFromCounts(run);
   const rawJson = JSON.stringify({ judgeRunId: run.judgeRunId, results }, null, 2);
@@ -86,16 +120,21 @@ export default function JudgeRunDetails({
                 if (evaluatingResults) {
                   setEvaluatingResults(false);
                 } else {
-                  setSelectedTraceId(null);
+                  setEvaluationTraceId(null);
                   setEvaluatingResults(true);
                 }
               }}
-              disabled={!results?.length}
+              disabled={
+                !results?.length ||
+                feedbackQuery.isPending ||
+                feedbackQuery.isFetching ||
+                feedbackQuery.isError
+              }
               style={{
                 alignSelf: 'flex-start',
               }}
             >
-              {evaluatingResults ? 'back to results' : 'evaluate results'}
+              evaluate results
             </Button>
             : null
           }
@@ -147,6 +186,23 @@ export default function JudgeRunDetails({
           </Flex>
         </Flex>
 
+        {feedbackQuery.isPending || feedbackQuery.isFetching ? (
+          <Text as="p" size="2" color="gray" mb="3">
+            Checking evaluation status…
+          </Text>
+        ) : feedbackQuery.isError ? (
+          <Flex align="center" gap="2" mb="3">
+            <Text role="alert" size="2" color="red">
+              {feedbackQuery.error instanceof Error
+                ? feedbackQuery.error.message
+                : String(feedbackQuery.error)}
+            </Text>
+            <Button type="button" size="1" variant="soft" onClick={() => feedbackQuery.refetch()}>
+              Retry
+            </Button>
+          </Flex>
+        ) : null}
+
         {resultsLoading || !results ? (
           <Text as="p" size="2" color="gray">
             Loading results…
@@ -167,9 +223,16 @@ export default function JudgeRunDetails({
               <ResultCard
                 key={result.traceId}
                 result={result}
+                isEvaluated={evaluatedTraceIds.has(result.traceId)}
                 onOpen={() => {
-                  setEvaluatingResults(false);
-                  setSelectedTraceId(result.traceId);
+                  if (evaluating) {
+                    setSelectedTraceId(null);
+                    setEvaluationTraceId(result.traceId);
+                    setEvaluatingResults(true);
+                  } else {
+                    setEvaluatingResults(false);
+                    setSelectedTraceId(result.traceId);
+                  }
                 }}
               />
             ))}
@@ -181,8 +244,21 @@ export default function JudgeRunDetails({
           key={run.judgeRunId}
           projectId={projectId}
           versionId={versionId}
+          judgeCollectionId={judgeCollectionId}
+          judgeRunId={run.judgeRunId}
+          judgeTemplateId={run.judgeTemplateId}
+          evaluatedTraceIds={evaluatedTraceIds}
+          onTraceEvaluated={markTraceEvaluated}
           results={results}
-          onClose={() => setEvaluatingResults(false)}
+          initialTraceId={evaluationTraceId ?? undefined}
+          savedFeedback={
+            evaluationTraceId ? savedFeedbackByTraceId[evaluationTraceId] : undefined
+          }
+          continueAfterSubmit={evaluationTraceId === null}
+          onClose={() => {
+            setEvaluatingResults(false);
+            setEvaluationTraceId(null);
+          }}
         />
       ) : selectedTraceId ? (
         <JudgeTraceDialog

@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { Theme } from '@radix-ui/themes';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BASE_URL } from '../../../../shared/api/api';
 import { getTrace } from '../../../../shared/api/traces';
 import type { JudgeResult } from '../../hooks/judgeUtils';
 import JudgeEvaluation from '../JudgeEvalutation';
@@ -20,6 +21,7 @@ vi.mock('../../../opencode/traceGroup/LLM/LlmContent', () => ({
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -43,7 +45,96 @@ const results: JudgeResult[] = [
 ];
 
 describe('JudgeEvaluation', () => {
-  it('locks the reasoning input after confirming the reasoning', async () => {
+  it('shows saved feedback read-only and allows editing it', async () => {
+    vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
+      traceId,
+      traceScopes: [],
+    }));
+    const fetchMock = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          traceId: 'trace-1',
+          judgedTraceFeedbackId: 'feedback-1',
+          verdictFeedback: true,
+          reasoningFeedback: false,
+          reasoningFeedbackText: 'Saved review notes',
+        }),
+      }) as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Theme>
+          <JudgeEvaluation
+            projectId="project-1"
+            versionId="version-1"
+            judgeCollectionId="collection-1"
+            judgeRunId="run-1"
+            judgeTemplateId="template-1"
+            evaluatedTraceIds={new Set(['trace-1'])}
+            onTraceEvaluated={vi.fn()}
+            results={results}
+            initialTraceId="trace-1"
+            continueAfterSubmit={false}
+            onClose={vi.fn()}
+          />
+        </Theme>
+      </QueryClientProvider>
+    );
+
+    const reasoningInput = await screen.findByRole('textbox', { name: 'Your reasoning notes' });
+    await waitFor(() => expect(reasoningInput).toHaveValue('Saved review notes'));
+    expect(reasoningInput).toHaveValue('Saved review notes');
+    expect(reasoningInput).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Accept verdict' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: 'Accept verdict' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Accept verdict' })).toHaveStyle({
+      outline: '2px solid var(--green-8)',
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL(
+        `/v1/projects/project-1/versions/version-1/judgecollection/collection-1/judge-runs/run-1/trace/trace-1/feedback`,
+        BASE_URL
+      ),
+      expect.objectContaining({ method: 'GET' })
+    );
+    expect(screen.getByRole('button', { name: 'Reject reasoning' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit feedback' }));
+    expect(reasoningInput).toBeEnabled();
+    fireEvent.change(reasoningInput, { target: { value: 'Updated review notes' } });
+    expect(reasoningInput).toHaveValue('Updated review notes');
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        new URL(
+          `/v1/projects/project-1/versions/version-1/judgecollection/collection-1/judge-runs/run-1/trace/trace-1/feedback/feedback-1`,
+          BASE_URL
+        ),
+        expect.objectContaining({
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            verdictFeedback: true,
+            reasoningFeedback: false,
+            reasoningFeedbackText: 'Updated review notes',
+          }),
+        })
+      )
+    );
+  });
+
+  it('requires reasoning notes and submits with Enter', async () => {
     vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
       traceId,
       traceScopes: [],
@@ -52,6 +143,21 @@ describe('JudgeEvaluation', () => {
       defaultOptions: { queries: { retry: false } },
     });
     const onClose = vi.fn();
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ judgedTraceFeedbackId: 'feedback-1' }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ judgedTraceFeedbacks: [] }),
+      } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -59,6 +165,11 @@ describe('JudgeEvaluation', () => {
           <JudgeEvaluation
             projectId="project-1"
             versionId="version-1"
+            judgeCollectionId="collection-1"
+            judgeRunId="run-1"
+            judgeTemplateId="template-1"
+            evaluatedTraceIds={new Set()}
+            onTraceEvaluated={vi.fn()}
             results={results}
             onClose={onClose}
           />
@@ -66,18 +177,17 @@ describe('JudgeEvaluation', () => {
       </QueryClientProvider>
     );
 
-    const dialog = await screen.findByRole('dialog', { name: 'Evaluate results' });
-    expect(dialog).toHaveStyle({ height: '90vh', maxHeight: '90vh' });
+    await screen.findByText('Verdict review');
     expect(screen.getByRole('button', { name: 'Close evaluation' })).toBeInTheDocument();
     expect(screen.getByText('Verdict review')).toBeInTheDocument();
     expect(screen.getByText('Reasoning review')).toBeInTheDocument();
-    const reasoningInput = screen.getByRole('textbox', { name: 'Your reasoning notes' });
+    const reasoningInput = await screen.findByRole('textbox', { name: 'Your reasoning notes' });
     expect(reasoningInput).toBeEnabled();
     fireEvent.change(reasoningInput, { target: { value: 'Reviewed reasoning' } });
     expect(reasoningInput).toHaveValue('Reviewed reasoning');
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm reasoning' }));
-    expect(reasoningInput).toBeDisabled();
+    expect(reasoningInput).toBeEnabled();
     expect(reasoningInput).toHaveValue('Reviewed reasoning');
 
     fireEvent.click(screen.getByRole('button', { name: 'Reject reasoning' }));
@@ -86,8 +196,10 @@ describe('JudgeEvaluation', () => {
       'aria-pressed',
       'true'
     );
-
     fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(
+      0
+    );
     expect(await screen.findByTestId('loaded-trace')).toHaveTextContent('trace-1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Reject verdict' }));
@@ -96,8 +208,32 @@ describe('JudgeEvaluation', () => {
       'aria-pressed',
       'false'
     );
+    expect(screen.queryByRole('button', { name: 'Submit feedback' })).not.toBeInTheDocument();
+    fireEvent.change(reasoningInput, { target: { value: '   ' } });
     fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
-    expect(await screen.findByTestId('loaded-trace')).toHaveTextContent('trace-2');
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(
+      0
+    );
+    fireEvent.change(reasoningInput, { target: { value: 'Assessment notes' } });
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('loaded-trace')).toHaveTextContent('trace-2'));
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL(
+        `/v1/projects/project-1/versions/version-1/judgecollection/collection-1/judge-runs/run-1/feedback`,
+        BASE_URL
+      ),
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          judgeTemplateId: 'template-1',
+          traceId: 'trace-1',
+          verdictFeedback: true,
+          reasoningFeedback: false,
+          reasoningFeedbackText: 'Assessment notes',
+        }),
+      })
+    );
     expect(reasoningInput).toHaveValue('');
     expect(reasoningInput).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Accept verdict' })).toHaveAttribute(
@@ -107,7 +243,154 @@ describe('JudgeEvaluation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Accept verdict' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reject reasoning' }));
+    fireEvent.change(reasoningInput, { target: { value: 'Final notes' } });
     fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(
+      2
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the trace open and displays an error when feedback submission fails', async () => {
+    vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
+      traceId,
+      traceScopes: [],
+    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') return { ok: false, status: 500 } as Response;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ judgedTraceFeedbacks: [] }),
+        } as Response;
+      })
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Theme>
+          <JudgeEvaluation
+            projectId="project-1"
+            versionId="version-1"
+            judgeCollectionId="collection-1"
+            judgeRunId="run-1"
+            judgeTemplateId="template-1"
+            evaluatedTraceIds={new Set()}
+            onTraceEvaluated={vi.fn()}
+            results={results}
+            onClose={vi.fn()}
+          />
+        </Theme>
+      </QueryClientProvider>
+    );
+
+    const reasoningInput = await screen.findByRole('textbox', { name: 'Your reasoning notes' });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept verdict' }));
+    fireEvent.change(reasoningInput, { target: { value: 'Assessment notes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reasoning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject reasoning' }));
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Feedback submission failed (500)');
+    expect(screen.getByText('Trace 1 of 2: trace-1')).toBeInTheDocument();
+  });
+
+  it('requires reasoning notes when both reviews are accepted', async () => {
+    vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
+      traceId,
+      traceScopes: [],
+    }));
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ judgedTraceFeedbackId: 'feedback-1' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Theme>
+          <JudgeEvaluation
+            projectId="project-1"
+            versionId="version-1"
+            judgeCollectionId="collection-1"
+            judgeRunId="run-1"
+            judgeTemplateId="template-1"
+            evaluatedTraceIds={new Set()}
+            onTraceEvaluated={vi.fn()}
+            results={[results[0]]}
+            onClose={vi.fn()}
+          />
+        </Theme>
+      </QueryClientProvider>
+    );
+
+    const reasoningInput = await screen.findByRole('textbox', { name: 'Your reasoning notes' });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept verdict' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reasoning' }));
+    expect(reasoningInput).toBeEnabled();
+    expect(reasoningInput).toBeRequired();
+    expect(screen.queryByRole('button', { name: 'Submit feedback' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.change(reasoningInput, { target: { value: 'Looks correct.' } });
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.any(URL),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            judgeTemplateId: 'template-1',
+            traceId: 'trace-1',
+            verdictFeedback: true,
+            reasoningFeedback: true,
+            reasoningFeedbackText: 'Looks correct.',
+          }),
+        })
+      )
+    );
+  });
+
+  it('skips traces that already have feedback when the modal opens', async () => {
+    vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
+      traceId,
+      traceScopes: [],
+    }));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Theme>
+          <JudgeEvaluation
+            projectId="project-1"
+            versionId="version-1"
+            judgeCollectionId="collection-1"
+            judgeRunId="run-1"
+            judgeTemplateId="template-1"
+            evaluatedTraceIds={new Set(['trace-1'])}
+            onTraceEvaluated={vi.fn()}
+            results={results}
+            onClose={vi.fn()}
+          />
+        </Theme>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByTestId('loaded-trace')).toHaveTextContent('trace-2');
+    expect(screen.getByText('Trace 2 of 2: trace-2')).toBeInTheDocument();
   });
 });

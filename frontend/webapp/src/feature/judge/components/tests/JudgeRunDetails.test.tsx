@@ -50,9 +50,17 @@ const results: JudgeResult[] = [
 
 type Overrides = Partial<React.ComponentProps<typeof JudgeRunDetails>>;
 
-function renderDetails(overrides: Overrides = {}) {
+function renderDetails(
+  overrides: Overrides = {},
+  feedbackResponse: { ok: boolean; status: number; json?: () => Promise<unknown> } = {
+    ok: false,
+    status: 404,
+  }
+) {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(feedbackResponse));
   const props: React.ComponentProps<typeof JudgeRunDetails> = {
     run,
+    judgeCollectionId: 'collection-1',
     projectId: 'project-1',
     versionId: 'version-1',
     results,
@@ -98,24 +106,50 @@ describe('JudgeRunDetails', () => {
     expect(screen.getByText('Timeout')).toBeInTheDocument();
   });
 
-  it('closes the trace dialog before opening the evaluator', async () => {
+  it('marks traces with saved feedback as evaluated', async () => {
+    renderDetails(
+      {},
+      {
+        ok: true,
+        status: 200,
+        json: async () => ({ judgedTraceFeedbacks: [{ traceId: 'trace-1' }] }),
+      }
+    );
+
+    expect(await screen.findByText('Evaluated')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View LLM content for trace trace-2' })).toBeInTheDocument();
+    expect(screen.queryAllByText('Evaluated')).toHaveLength(1);
+  });
+
+  it('evaluates the clicked trace only when opened from a result card', async () => {
     vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
       traceId,
       traceScopes: [],
     }));
-    renderDetails({ evaluating: true });
-
-    fireEvent.click(screen.getByRole('button', { name: 'View LLM content for trace trace-1' }));
-    expect(await screen.findByRole('dialog', { name: 'Trace content' })).toBeInTheDocument();
-    expect(await screen.findByTestId('loaded-trace-content')).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /evaluate results/i, hidden: true })
+    renderDetails(
+      { evaluating: true },
+      {
+        ok: true,
+        status: 200,
+        json: async () => ({ judgedTraceFeedbacks: [] }),
+      }
     );
+
+    fireEvent.click(screen.getByRole('button', { name: 'View LLM content for trace trace-2' }));
     expect(await screen.findByRole('dialog', { name: 'Evaluate results' })).toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: 'Trace content' })).not.toBeInTheDocument();
+    expect(screen.getByText('Trace 2 of 2: trace-2')).toBeInTheDocument();
     expect(await screen.findByTestId('loaded-trace-content')).toBeInTheDocument();
-    expect(getTrace).toHaveBeenCalledTimes(2);
+
+    const reasoningInput = screen.getByRole('textbox', { name: 'Your reasoning notes' });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept verdict' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reasoning' }));
+    fireEvent.change(reasoningInput, { target: { value: 'Reviewed this trace.' } });
+    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Evaluate results' })).not.toBeInTheDocument()
+    );
+    expect(getTrace).toHaveBeenCalledTimes(1);
   });
 
   it('shows a loading message while results are null', () => {

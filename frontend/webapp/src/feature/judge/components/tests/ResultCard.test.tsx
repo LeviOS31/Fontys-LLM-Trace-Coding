@@ -16,10 +16,14 @@ const base: JudgeResult = {
   judgingTrace: true,
 };
 
-const renderCard = (overrides: Partial<JudgeResult> = {}, onOpen = vi.fn()) => {
+const renderCard = (
+  overrides: Partial<JudgeResult> = {},
+  onOpen = vi.fn(),
+  isEvaluated = false
+) => {
   render(
     <Theme>
-      <ResultCard result={{ ...base, ...overrides }} onOpen={onOpen} />
+      <ResultCard result={{ ...base, ...overrides }} onOpen={onOpen} isEvaluated={isEvaluated} />
     </Theme>
   );
   return onOpen;
@@ -32,6 +36,11 @@ describe('ResultCard', () => {
     expect(screen.getByText('Verdict: true')).toBeInTheDocument();
     expect(screen.getByText('success')).toBeInTheDocument();
     expect(screen.getByText('The trace satisfies the criterion.')).toBeInTheDocument();
+  });
+
+  it('shows an evaluated tag when feedback has been saved', () => {
+    renderCard({}, vi.fn(), true);
+    expect(screen.getByText('Evaluated')).toBeInTheDocument();
   });
 
   it('opens the trace content when the result card is clicked', () => {

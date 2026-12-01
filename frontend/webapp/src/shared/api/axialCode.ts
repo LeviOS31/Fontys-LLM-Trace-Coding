@@ -30,6 +30,21 @@ export interface AxialCodeNegativeExampleUpdate {
   reasoning: string;
 }
 
+export type AxialCodeExample = {
+  trace: string;
+  reasoning: string;
+};
+
+export type AxialCodeExamplesUpdate = {
+  positive: AxialCodeExample | null;
+  negative: AxialCodeExample | null;
+};
+
+export type FoundAxialCodeExamples = {
+  positive: AxialCodeExample | null;
+  negative: AxialCodeExample | null;
+};
+
 export async function generateNegativeExampleDraft(
   projectId: string,
   projectVersionId: string,
@@ -143,4 +158,47 @@ export async function getCurrentAxialCodesOfVersion(
   };
 }
 
-export { BASE_URL };
+function axialCodeExamplesUrl(projectId: string, versionId: string, axialCodeId: string) {
+  return new URL(
+    `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/axial-codes/${axialCodeId}/examples`,
+    BASE_URL
+  );
+}
+
+export async function findAxialCodeExamples(
+  projectId: string,
+  versionId: string,
+  axialCodeId: string
+): Promise<FoundAxialCodeExamples> {
+  const url = axialCodeExamplesUrl(projectId, versionId, axialCodeId);
+  url.pathname += '/find';
+
+  const response = await fetch(url.toString(), { method: 'POST' });
+  if (!response.ok) {
+    throw new ApiError('Failed to look up examples', response.status);
+  }
+
+  const json = await response.json();
+  return {
+    positive: json.positive ?? null,
+    negative: json.negative ?? null,
+  };
+}
+
+export async function updateAxialCodeExamples(
+  projectId: string,
+  versionId: string,
+  axialCodeId: string,
+  examples: AxialCodeExamplesUpdate
+): Promise<void> {
+  const url = axialCodeExamplesUrl(projectId, versionId, axialCodeId);
+
+  const response = await fetch(url.toString(), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(examples),
+  });
+  if (!response.ok) {
+    throw new ApiError('Failed to save examples', response.status);
+  }
+}

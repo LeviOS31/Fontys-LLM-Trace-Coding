@@ -650,7 +650,7 @@ public class GenerateAxialCodingResultHandlerTests
     }
 
     [Fact]
-    public async Task WhenNoTraceMatchesGuidelines_UsesNominatedTraceAndStillCreatesExamples()
+    public async Task WhenGenerationSucceeds_LeavesExamplesForUserReview()
     {
         var traceId1 = Guid.NewGuid();
         var traceId2 = Guid.NewGuid();
@@ -735,9 +735,7 @@ public class GenerateAxialCodingResultHandlerTests
                         ChatRole.Assistant,
                         "{\"checks\":[{\"index\":0,\"supported\":true,\"rationale\":\"The category is grounded in the open codes.\"}]}"
                     ),
-                ]),
-                new ChatResponse([new ChatMessage(ChatRole.Assistant, "{\"reasoning\":\"It is a single clarification question without headings or bullets.\",\"result\":false,\"matchScore\":10}")]),
-                new ChatResponse([new ChatMessage(ChatRole.Assistant, "{\"reasoning\":\"The response has a heading but no bullet points.\",\"result\":false,\"matchScore\":10}")])
+                ])
             );
 
         var handler = new GenerateAxialCodingResultHandler(mockContext, mediator, chatClientBuilder);
@@ -754,15 +752,16 @@ public class GenerateAxialCodingResultHandlerTests
 
         Assert.True(result.IsSuccess);
         var axialCode = Assert.Single(result.Value.AxialCodes!);
-        Assert.Equal("User: What are some planning tips?\nAssistant: Could you clarify your request?", axialCode.PositiveExampleTrace);
-        Assert.Contains("closest available real trace", axialCode.PositiveExampleReasoning);
-        Assert.Equal("User: What are some planning tips?\nAssistant: This is one unstructured sentence.", axialCode.NegativeExampleTrace);
+        Assert.Null(axialCode.PositiveExampleTrace);
+        Assert.Null(axialCode.PositiveExampleReasoning);
+        Assert.Null(axialCode.NegativeExampleTrace);
         Assert.Null(axialCode.NegativeExampleReasoning);
-        await chatClient.Received(4).GetResponseAsync(
+        await chatClient.Received(2).GetResponseAsync(
             Arg.Any<IEnumerable<ChatMessage>>(),
             Arg.Any<ChatOptions>(),
             Arg.Any<CancellationToken>()
         );
+        await mediator.DidNotReceive().Send(Arg.Any<GetTraceQuery>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

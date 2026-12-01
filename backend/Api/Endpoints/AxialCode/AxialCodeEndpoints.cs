@@ -4,6 +4,7 @@ using AxialCodes.Contracts.Features.GetAxialCodes;
 using AxialCodes.Contracts.Features.InternalGetAxialCodeById;
 using AxialCodes.Features.GenerateAxialCodingResult;
 using AxialCodes.Features.SaveAxialCodes;
+using AxialCodes.Features.UpdateAxialCodeExamples;
 using Mediator;
 using AxialCodeViewModel = AxialCodes.Features.GenerateAxialCodingResult.AxialCodeViewModel;
 
@@ -121,6 +122,62 @@ public static class AxialCodeEndpoints
                             Trace = example.Trace,
                             Reasoning = example.Reasoning,
                         }),
+                    };
+
+                    var result = await mediator.Send(request);
+                    return result.ToHttpResult();
+                }
+            )
+            .WithTags("AxialCodes");
+
+        app.MapPost(
+                "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/axial-coding-results/axial-codes/{axialCodeId:guid}/examples/find",
+                async (Guid projectId, Guid projectVersionId, Guid axialCodeId, IMediator mediator) =>
+                {
+                    var request = new FindAxialCodeExamplesRequest
+                    {
+                        ProjectId = projectId,
+                        ProjectVersionId = projectVersionId,
+                        AxialCodeId = axialCodeId,
+                        UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get from claims
+                    };
+
+                    var result = await mediator.Send(request);
+                    return result.ToHttpResult();
+                }
+            )
+            .WithTags("AxialCodes");
+
+        app.MapPut(
+                "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/axial-coding-results/axial-codes/{axialCodeId:guid}/examples",
+                async (
+                    Guid projectId,
+                    Guid projectVersionId,
+                    Guid axialCodeId,
+                    AxialCodeExamplesDto dto,
+                    IMediator mediator
+                ) =>
+                {
+                    var request = new UpdateAxialCodeExamplesRequest
+                    {
+                        ProjectId = projectId,
+                        ProjectVersionId = projectVersionId,
+                        AxialCodeId = axialCodeId,
+                        UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get from claims
+                        Positive = dto.Positive is null
+                            ? null
+                            : new AxialCodeExampleUpdate
+                            {
+                                Trace = dto.Positive.Trace,
+                                Reasoning = dto.Positive.Reasoning,
+                            },
+                        Negative = dto.Negative is null
+                            ? null
+                            : new AxialCodeExampleUpdate
+                            {
+                                Trace = dto.Negative.Trace,
+                                Reasoning = dto.Negative.Reasoning,
+                            },
                     };
 
                     var result = await mediator.Send(request);

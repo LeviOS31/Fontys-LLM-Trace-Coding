@@ -72,19 +72,6 @@ vi.mock('../components/AxialCodeList.tsx', () => ({
 vi.mock('../components/InterpretationPanel/InterpretationPanel.tsx', () => ({
   default: () => <div data-testid="interpretation-panel" />,
 }));
-vi.mock('../components/NegativeExampleReview.tsx', () => ({
-  default: ({
-    axialCodes,
-    onComplete,
-  }: {
-    axialCodes: AxialCode[];
-    onComplete: (codes: AxialCode[]) => void;
-  }) => (
-    <button type="button" onClick={() => onComplete(axialCodes)}>
-      Finish negative review
-    </button>
-  ),
-}));
 vi.mock('../components/ChangesSection/ChangesSection.tsx', () => ({
   default: () => <div data-testid="changes-section" />,
 }));
@@ -119,7 +106,7 @@ describe('AxialCodePage', () => {
     expect(screen.getByText('Not found')).toBeInTheDocument();
   });
 
-  it('requires negative-example review before saving the first generated result', () => {
+  it('caches the first generated result without requiring optional negative examples', () => {
     useCurrentCodes.mockReturnValue({ data: undefined });
     useOpenCodes.mockReturnValue({ data: [{ traceId: 'trace-1', openCode: 'A failure' }] });
     const save = vi.fn((_request, callbacks) => callbacks.onSuccess());
@@ -128,28 +115,17 @@ describe('AxialCodePage', () => {
     const { client } = renderPage('/projects/project-1/versions/version-1/axial-code');
     fireEvent.click(screen.getByRole('button', { name: 'Generate test result' }));
 
-    expect(screen.getByRole('button', { name: 'Finish negative review' })).toBeInTheDocument();
     expect(save).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Finish negative review' }));
-
-    expect(save).toHaveBeenCalledWith(
-      {
-        axialCodingResultId: 'result-1',
-        negativeExamples: [
-          {
-            axialCodeId: 'code-1',
-            trace: 'User: Test\nAssistant: Does not fit.',
-            reasoning: 'The response does not show the behavior.',
-          },
-        ],
-      },
-      expect.objectContaining({ onSuccess: expect.any(Function) })
-    );
     expect(
       client.getQueryData<CurrentAxialCodesResponse>(
         QUERY_KEYS.axialCoding.currentAxialCodesOfVersion('version-1')
       )?.axialCodes
-    ).toEqual(codes);
+    ).toEqual([
+      expect.objectContaining({
+        axialCodeId: 'code-1',
+        negativeExampleTrace: '',
+        negativeExampleReasoning: '',
+      }),
+    ]);
   });
 });

@@ -140,7 +140,7 @@ export default function NegativeExampleReview({
       return next;
     });
 
-  const useSuggestion = (i: number) => {
+  const acceptSuggestion = (i: number) => {
     const suggestion = suggestions[i];
     if (!suggestion) return;
     updateCode(i, {
@@ -338,7 +338,7 @@ export default function NegativeExampleReview({
                       >
                         Discard
                       </Button>
-                      <Button type="button" onClick={() => useSuggestion(index)}>
+                      <Button type="button" onClick={() => acceptSuggestion(index)}>
                         Use this example
                       </Button>
                     </Flex>

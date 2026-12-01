@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { AxialCode } from '../../../../shared/types/axialCode.ts';
 import { useGenerateAxialCodingResults } from '../../hooks/useGenerateAxialCodingResult.ts';
 import { useGetOpenCodesByVersion } from '../../hooks/useGetOpenCodesByVersion.ts';
@@ -32,34 +32,36 @@ export function GenerateAxialCodesPanel({
   const isRegenerate = axialCodes && axialCodes.length > 0;
   const openCodeCount = openCodes?.length;
 
-  const handleGenerate = (feedback: string | null) => {
-    const normalizedAxialCodes = axialCodes && axialCodes.length > 0 ? axialCodes : null;
-    setModalOpen(false);
-    mutate(
-      { feedback, axialCodes: normalizedAxialCodes },
-      {
-        onSuccess: (generated) => {
-          console.log('generate response', generated);
-          const generatedAxialCodes = Array.isArray(generated)
-            ? generated
-            : (generated?.axialCodes ?? []);
-          const axialCodingResultId =
-            !Array.isArray(generated) && generated?.axialCodingResultId
-              ? generated.axialCodingResultId
-              : '';
-          if (!axialCodingResultId || generatedAxialCodes.length === 0) {
-            console.error('Unusable generate response', {
-              axialCodingResultId,
-              count: generatedAxialCodes.length,
-            });
-            return;
-          }
-          onGenerated?.({ axialCodingResultId, axialCodes: generatedAxialCodes, feedback });
-        },
-        onError: (err) => console.error('Generate failed', err),
-      }
-    );
-  };
+  const handleGenerate = useCallback(
+    (feedback: string | null) => {
+      const normalizedAxialCodes = axialCodes && axialCodes.length > 0 ? axialCodes : null;
+      setModalOpen(false);
+      mutate(
+        { feedback, axialCodes: normalizedAxialCodes },
+        {
+          onSuccess: (generated) => {
+            const generatedAxialCodes = Array.isArray(generated)
+              ? generated
+              : (generated?.axialCodes ?? []);
+            const axialCodingResultId =
+              !Array.isArray(generated) && generated?.axialCodingResultId
+                ? generated.axialCodingResultId
+                : '';
+            if (!axialCodingResultId || generatedAxialCodes.length === 0) {
+              console.error('Unusable generate response', {
+                axialCodingResultId,
+                count: generatedAxialCodes.length,
+              });
+              return;
+            }
+            onGenerated?.({ axialCodingResultId, axialCodes: generatedAxialCodes, feedback });
+          },
+          onError: (err) => console.error('Generate failed', err),
+        }
+      );
+    },
+    [axialCodes, mutate, onGenerated]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

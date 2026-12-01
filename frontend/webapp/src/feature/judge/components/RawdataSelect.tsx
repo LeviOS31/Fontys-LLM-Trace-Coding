@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Checkbox, Flex, Popover, Text, TextField } from '@radix-ui/themes';
 import { ChevronDown, Search } from 'lucide-react';
 import type { RawData } from '../hooks/rawDataUtils';
-import { BASE_URL } from '../../../shared/api/axialCode';
+import { BASE_URL } from '../../../shared/api/api';
 
 type Props = {
   projectId?: string;

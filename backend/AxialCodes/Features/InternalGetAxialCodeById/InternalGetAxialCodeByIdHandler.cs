@@ -53,7 +53,7 @@ public class InternalGetAxialCodeByIdHandler
         {
             axialCode = await _dbContext
                 .AxialCodingResults.AsNoTracking()
-                .Where(a => a.ProjectVersionId == request.ProjectVersionId && a.IsActive)
+                .Where(a => a.ProjectVersionId == request.ProjectVersionId)
                 .SelectMany(a => a.AxialCodes)
                 .Where(a => a.AxialCodeId == request.AxialCodeId)
                 .Select(a => new InternalGetAxialCodeByIdResponse

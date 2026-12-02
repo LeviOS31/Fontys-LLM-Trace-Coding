@@ -136,6 +136,54 @@ public class InternalGetAxialCodeByIdHandlerTests
         result.Value.TraceIds.ShouldBe(traceIds);
     }
 
+    [Fact]
+    public async Task WhenAxialCodeExistsInAnyResult_ReturnAxialCode()
+    {
+        // Arrange
+        var request = CreateRequest();
+        var createdAt = DateTimeOffset.UtcNow;
+        var axialCode = new AxialCode
+        {
+            AxialCodingResultId = Guid.NewGuid(),
+            AxialCodingResult = null,
+            AxialCodeId = request.AxialCodeId,
+            Label = "Usability",
+            Description = "User interaction feedback",
+            TraceIds = [],
+        };
+        var olderInactiveResult = new AxialCodingResult
+        {
+            AxialCodingResultId = axialCode.AxialCodingResultId,
+            ProjectVersionId = request.ProjectVersionId,
+            IsActive = false,
+            CreatedAt = createdAt.AddMinutes(-1),
+            AxialCodes = [axialCode],
+        };
+        var newerResult = new AxialCodingResult
+        {
+            AxialCodingResultId = Guid.NewGuid(),
+            ProjectVersionId = request.ProjectVersionId,
+            IsActive = false,
+            CreatedAt = createdAt,
+            AxialCodes = [],
+        };
+        var mockContext = CreateMockContextWithResults(olderInactiveResult, newerResult);
+
+        var mediator = Substitute.For<IMediator>();
+        mediator
+            .Send(Arg.Any<GetProjectQuery>(), Arg.Any<CancellationToken>())
+            .Returns(CreateProjectResponse(request.ProjectVersionId));
+
+        var handler = new InternalGetAxialCodeByIdHandler(mockContext, mediator);
+
+        // Act
+        var result = await handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.AxialCodeId.ShouldBe(request.AxialCodeId);
+    }
+
     private static InternalGetAxialCodeByIdRequest CreateRequest()
     {
         return new InternalGetAxialCodeByIdRequest

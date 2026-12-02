@@ -16,4 +16,7 @@ public enum ErrorCode
     NoOpenCodes,
     LlmConfigError,
     InvalidOperation,
+    LlmUnavailable, // the LLM server could not be reached
+    LlmTimeout, // the LLM did not answer in time
+    LlmModelNotFound, // the configured model is not available on the LLM server
 }

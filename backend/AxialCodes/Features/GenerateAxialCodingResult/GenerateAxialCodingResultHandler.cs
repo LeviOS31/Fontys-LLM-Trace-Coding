@@ -13,6 +13,7 @@ using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Builders;
 using Shared.Interfaces;
+using Shared.Llm;
 using Traces.Contracts.Features.GetTrace;
 using Traces.Contracts.Features.GetVersionOpencode;
 
@@ -1195,7 +1196,7 @@ public class GenerateAxialCodingResultHandler
 
     private static string NormalizeLlmResponse(string llmResponse)
     {
-        var response = llmResponse.Trim();
+        var response = StripThinking(llmResponse).Trim();
         if (!response.StartsWith("```", StringComparison.Ordinal))
         {
             return response;
@@ -1211,6 +1212,15 @@ public class GenerateAxialCodingResultHandler
             response = response[..^3].Trim();
         }
         return response;
+    }
+
+    // Reasoning models (e.g. Qwen) can put their thinking in the answer as <think>…</think> when the server
+    // does not separate it; only the text after it is the JSON answer.
+    private static string StripThinking(string llmResponse)
+    {
+        const string closingTag = "</think>";
+        var end = llmResponse.LastIndexOf(closingTag, StringComparison.OrdinalIgnoreCase);
+        return end < 0 ? llmResponse : llmResponse[(end + closingTag.Length)..];
     }
 
     private async Task<Result<string>> DoLlmCall(
@@ -1233,8 +1243,8 @@ public class GenerateAxialCodingResultHandler
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Error pinging AI chat client");
-            return ErrorCode.LlmError;
+            Logger.Error(ex, "Error calling the AI chat client");
+            return LlmErrors.ToErrorCode(ex);
         }
     }
 

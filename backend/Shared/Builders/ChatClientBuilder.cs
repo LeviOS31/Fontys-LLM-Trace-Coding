@@ -4,6 +4,7 @@ using Microsoft.Extensions.AI;
 using OllamaSharp;
 using OpenAI;
 using Shared.Interfaces;
+using Shared.Llm;
 
 namespace Shared.Builders;
 
@@ -14,10 +15,18 @@ public class ChatClientBuilder : IChatClientBuilder
     private string? _model;
     private string? _apiKey;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly OllamaSettings _ollamaSettings;
+    private readonly OllamaRequestLimiter _ollamaLimiter;
 
-    public ChatClientBuilder(IHttpClientFactory httpClientFactory)
+    public ChatClientBuilder(
+        IHttpClientFactory httpClientFactory,
+        OllamaSettings ollamaSettings,
+        OllamaRequestLimiter ollamaLimiter
+    )
     {
         _httpClientFactory = httpClientFactory;
+        _ollamaSettings = ollamaSettings;
+        _ollamaLimiter = ollamaLimiter;
     }
 
     public IChatClientBuilder WithProvider(string? provider)
@@ -68,7 +77,9 @@ public class ChatClientBuilder : IChatClientBuilder
     {
         var httpClient = _httpClientFactory.CreateClient("ollama");
         httpClient.BaseAddress = _endpoint;
-        return new OllamaApiClient(httpClient, _model!);
+
+        // Native Ollama API, no API key: a self-hosted server is reached directly or through an SSH tunnel.
+        return new OllamaGuardedChatClient(new OllamaApiClient(httpClient, _model!), _ollamaSettings, _ollamaLimiter);
     }
 
     private Result<IChatClient> BuildOpenAiCompatibleClient(string clientName)

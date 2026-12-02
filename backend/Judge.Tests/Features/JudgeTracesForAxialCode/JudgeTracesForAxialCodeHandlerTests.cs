@@ -10,6 +10,7 @@ using NSubstitute.ExceptionExtensions;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Interfaces;
+using Shared.Llm;
 using Shouldly;
 using Traces.Contracts.Features.InternalGetTraceTranscripts;
 
@@ -558,5 +559,404 @@ public class JudgeTracesForAxialCodeHandlerTests
         // Assert
         result.IsSuccess.ShouldBeFalse();
         result.ErrorCode.ShouldBe(ErrorCode.DatabaseError);
+    }
+
+    // ---- Verdict confidence ----
+
+    /// <summary>A chat response whose raw OpenAI completion carries log probabilities for the verdict token.</summary>
+    private static ChatResponse ResponseWithLogprobs(string text, double trueProbability)
+    {
+#pragma warning disable OPENAI001 // test-only factory overloads are marked experimental
+        var completion = OpenAI.Chat.OpenAIChatModelFactory.ChatCompletion(
+            contentTokenLogProbabilities:
+            [
+                OpenAI.Chat.OpenAIChatModelFactory.ChatTokenLogProbabilityDetails(token: "{\"reasoning\":\"x\",\"result\":", logProbability: 0f),
+                OpenAI.Chat.OpenAIChatModelFactory.ChatTokenLogProbabilityDetails(
+                    token: "true",
+                    logProbability: (float)Math.Log(trueProbability),
+                    topLogProbabilities:
+                    [
+                        OpenAI.Chat.OpenAIChatModelFactory.ChatTokenTopLogProbabilityDetails("true", (float)Math.Log(trueProbability)),
+                        OpenAI.Chat.OpenAIChatModelFactory.ChatTokenTopLogProbabilityDetails("false", (float)Math.Log(1 - trueProbability)),
+                    ]
+                ),
+                OpenAI.Chat.OpenAIChatModelFactory.ChatTokenLogProbabilityDetails(token: "}", logProbability: 0f),
+            ]
+        );
+#pragma warning restore OPENAI001
+        return new ChatResponse(new ChatMessage(ChatRole.Assistant, text)) { RawRepresentation = completion };
+    }
+
+    [Fact]
+    public async Task WhenProviderReturnsLogprobs_StoreVerdictConfidence()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var client = Substitute.For<IChatClient>();
+        client
+            .GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(ResponseWithLogprobs(TrueResponse, trueProbability: 0.8));
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), CreateBuilder(client));
+
+        // Act
+        var result = await handler.Handle(CreateRequest(_traceId1), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Verdict.ShouldBe("True");
+        item.Confidence!.Value.ShouldBe(0.8, 1e-6);
+        (await context.JudgeRuns.SingleAsync()).ResultsJson.ShouldContain("\"Confidence\":0.8");
+    }
+
+    [Fact]
+    public async Task WhenJudging_RequestLogprobsForTheVerdict()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        await handler.Handle(CreateRequest(_traceId1), CancellationToken.None);
+
+        // Assert
+        await client
+            .Received(1)
+            .GetResponseAsync(
+                Arg.Any<IEnumerable<ChatMessage>>(),
+                Arg.Is<ChatOptions?>(o =>
+                    o != null
+                    && o.ResponseFormat is ChatResponseFormatJson
+                    && o.RawRepresentationFactory != null
+                    && o.RawRepresentationFactory(client) is OpenAI.Chat.ChatCompletionOptions
+                    && ((OpenAI.Chat.ChatCompletionOptions)o.RawRepresentationFactory(client)!).IncludeLogProbabilities == true
+                ),
+                Arg.Any<CancellationToken>()
+            );
+    }
+
+    [Fact]
+    public async Task WhenProviderReturnsNoLogprobs_StoreNullConfidence()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClient(TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        var result = await handler.Handle(CreateRequest(_traceId1), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Status.ShouldBe("Success");
+        item.Confidence.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task WhenProviderRejectsLogprobs_RetryWithoutThemAndStillJudge()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var client = Substitute.For<IChatClient>();
+        client
+            .GetResponseAsync(
+                Arg.Any<IEnumerable<ChatMessage>>(),
+                Arg.Is<ChatOptions?>(o => o != null && o.RawRepresentationFactory != null),
+                Arg.Any<CancellationToken>()
+            )
+            .ThrowsAsync(new HttpRequestException("logprobs not supported", null, System.Net.HttpStatusCode.BadRequest));
+        client
+            .GetResponseAsync(
+                Arg.Any<IEnumerable<ChatMessage>>(),
+                Arg.Is<ChatOptions?>(o => o != null && o.RawRepresentationFactory == null),
+                Arg.Any<CancellationToken>()
+            )
+            .Returns(new ChatResponse(new ChatMessage(ChatRole.Assistant, FalseResponse)));
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), CreateBuilder(client));
+
+        // Act
+        var result = await handler.Handle(CreateRequest(_traceId1), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Status.ShouldBe("Success");
+        item.Verdict.ShouldBe("False");
+        item.Confidence.ShouldBeNull();
+        await client
+            .Received(2)
+            .GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task WhenLlmFailsForAnotherReason_DoNotRetry()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateThrowingChatClient();
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        var result = await handler.Handle(CreateRequest(_traceId1), CancellationToken.None);
+
+        // Assert
+        result.Value!.Results.Single().Single().Status.ShouldBe("Error");
+        await client
+            .Received(1)
+            .GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
+    }
+
+    // ---- Consistency ----
+
+    private static JudgeTracesForAxialCodeRequest ConsistencyRequest() =>
+        CreateRequest(_traceId1) with { IsEvaluation = false, CheckConsistency = true };
+
+    private static (IChatClientBuilder Builder, IChatClient Client) CreateChatClientWith(params ChatResponse[] responses)
+    {
+        var client = Substitute.For<IChatClient>();
+        var queue = new Queue<ChatResponse>(responses);
+        client
+            .GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                lock (queue)
+                {
+                    return queue.Dequeue();
+                }
+            });
+
+        return (CreateBuilder(client), client);
+    }
+
+    private static ChatResponse Plain(string text) => new(new ChatMessage(ChatRole.Assistant, text));
+
+    [Fact]
+    public async Task WhenCheckingConsistency_JudgeFiveTimesAndScoreTheMajority()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(FalseResponse, TrueResponse, TrueResponse, TrueResponse, TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        var result = await handler.Handle(ConsistencyRequest(), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Status.ShouldBe("Success");
+        item.Verdict.ShouldBe("True");
+        item.Reasoning.ShouldBe("The trace shows it.");
+        item.Consistency.ShouldBe(80);
+        item.IsTie.ShouldBeFalse();
+        item.Repetitions!.Select(r => r.Verdict).ShouldBe(["False", "True", "True", "True", "True"]);
+        await client
+            .Received(JudgeConsistency.Repetitions)
+            .GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
+        (await context.JudgeRuns.SingleAsync()).ResultsJson.ShouldContain("\"Consistency\":80");
+    }
+
+    [Fact]
+    public async Task WhenEveryRepetitionSaysFalse_ScoreFullConsistency()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClient(FalseResponse, FalseResponse, FalseResponse, FalseResponse, FalseResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        var result = await handler.Handle(ConsistencyRequest(), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Verdict.ShouldBe("False");
+        item.Consistency.ShouldBe(100);
+    }
+
+    [Fact]
+    public async Task WhenRepetitionsTie_Score50AndKeepTheFirstVerdict()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClient(FalseResponse, "not json", TrueResponse, FalseResponse, TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        var result = await handler.Handle(ConsistencyRequest(), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Status.ShouldBe("Success");
+        item.Verdict.ShouldBe("False");
+        item.IsTie.ShouldBeTrue();
+        item.Consistency.ShouldBe(50);
+        item.Repetitions![1].Status.ShouldBe("Error");
+    }
+
+    [Fact]
+    public async Task WhenEveryRepetitionFails_StoreErrorWithTheRepetitions()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateThrowingChatClient();
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        var result = await handler.Handle(ConsistencyRequest(), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Status.ShouldBe("Error");
+        item.Error.ShouldBe(ErrorCode.LlmError.ToString());
+        item.Consistency.ShouldBeNull();
+        item.Repetitions!.Count.ShouldBe(JudgeConsistency.Repetitions);
+        (await context.JudgeRuns.SingleAsync()).FailedCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task WhenCheckingConsistency_AverageTheConfidenceOfTheAgreeingRepetitions()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClientWith(
+            ResponseWithLogprobs(TrueResponse, trueProbability: 0.9),
+            Plain(FalseResponse),
+            ResponseWithLogprobs(TrueResponse, trueProbability: 0.7),
+            Plain(TrueResponse), // no log probabilities: left out of the average
+            Plain(FalseResponse)
+        );
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        var result = await handler.Handle(ConsistencyRequest(), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Verdict.ShouldBe("True");
+        item.Consistency.ShouldBe(60);
+        item.Confidence!.Value.ShouldBe(0.8, 1e-6);
+    }
+
+    [Fact]
+    public async Task WhenNotCheckingConsistency_JudgeOnceWithoutRepetitions()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        var result = await handler.Handle(CreateRequest(_traceId1) with { IsEvaluation = false }, CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Consistency.ShouldBeNull();
+        item.Repetitions.ShouldBeNull();
+        await client
+            .Received(1)
+            .GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void Validator_AllowsConsistencyOnlyWhenTesting(bool isEvaluation, bool checkConsistency, bool valid)
+    {
+        var request = CreateRequest(_traceId1) with { IsEvaluation = isEvaluation, CheckConsistency = checkConsistency };
+
+        new JudgeTracesForAxialCodeRequestValidator().Validate(request).IsValid.ShouldBe(valid);
+    }
+
+    // ---- Self-hosted LLM: error reasons and temperature ----
+
+    [Theory]
+    [InlineData(ErrorCode.LlmTimeout)]
+    [InlineData(ErrorCode.LlmUnavailable)]
+    [InlineData(ErrorCode.LlmModelNotFound)]
+    public async Task WhenTheLlmFailsForAKnownReason_StoreThatReasonOnTheTrace(ErrorCode reason)
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var client = Substitute.For<IChatClient>();
+        client
+            .GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new LlmException(reason, "simulated"));
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), CreateBuilder(client));
+
+        // Act
+        var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        // Assert
+        var item = result.Value!.Results.Single().Single();
+        item.Status.ShouldBe("Error");
+        item.Error.ShouldBe(reason.ToString());
+    }
+
+    [Fact]
+    public async Task WhenJudging_UseALowTemperatureForStableVerdicts()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        // Assert
+        await client
+            .Received(1)
+            .GetResponseAsync(
+                Arg.Any<IEnumerable<ChatMessage>>(),
+                Arg.Is<ChatOptions?>(o => o != null && o.Temperature <= 0.2f),
+                Arg.Any<CancellationToken>()
+            );
+    }
+
+    [Fact]
+    public async Task WhenJudging_AskForTheVerdictBeforeTheReasoning()
+    {
+        // The confidence is the verdict token's probability; it only shows the model's doubt when the verdict
+        // is generated before the reasoning that justifies it.
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        await client
+            .Received(1)
+            .GetResponseAsync(
+                Arg.Is<IEnumerable<ChatMessage>>(m =>
+                    m.Single().Text.Contains("{\"result\": true or false, \"reasoning\":")
+                ),
+                Arg.Is<ChatOptions?>(o =>
+                    o != null
+                    && o.ResponseFormat is ChatResponseFormatJson
+                    && ((ChatResponseFormatJson)o.ResponseFormat).Schema!.Value.GetRawText().IndexOf("\"result\"")
+                        < ((ChatResponseFormatJson)o.ResponseFormat).Schema!.Value.GetRawText().IndexOf("\"reasoning\"")
+                ),
+                Arg.Any<CancellationToken>()
+            );
+    }
+
+    [Fact]
+    public async Task WhenCheckingConsistency_UseTheModelsDefaultTemperatureSoRepetitionsCanDiffer()
+    {
+        // Arrange
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(TrueResponse, TrueResponse, TrueResponse, TrueResponse, TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        // Act
+        await handler.Handle(ConsistencyRequest(), CancellationToken.None);
+
+        // Assert
+        await client
+            .Received(JudgeConsistency.Repetitions)
+            .GetResponseAsync(
+                Arg.Any<IEnumerable<ChatMessage>>(),
+                Arg.Is<ChatOptions?>(o => o != null && o.Temperature == null),
+                Arg.Any<CancellationToken>()
+            );
     }
 }

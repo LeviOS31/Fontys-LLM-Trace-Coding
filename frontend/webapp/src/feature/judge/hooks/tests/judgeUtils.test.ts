@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agreementLabel,
+  confidenceColor,
+  consistencyColor,
+  formatConsistency,
+  formatConfidence,
   formatDate,
+  hasConfidence,
+  LOW_CONFIDENCE,
   formatPercent,
   isJudgeResponse,
   isOk,
@@ -111,5 +118,56 @@ describe('formatDate', () => {
   it('formats an ISO date in the en-US style', () => {
     // Midday UTC keeps the day within 14/15 January for every timezone offset.
     expect(formatDate('2025-01-15T12:00:00Z')).toMatch(/Jan 1[45], 2025/);
+  });
+});
+
+describe('confidence helpers', () => {
+  it('formats a probability as a whole percentage', () => {
+    expect(formatConfidence(0.864)).toBe('86%');
+    expect(formatConfidence(1)).toBe('100%');
+  });
+
+  it('colours by band: green from 90%, amber from 70%, red below', () => {
+    expect(confidenceColor(0.9)).toBe('green');
+    expect(confidenceColor(0.89)).toBe('amber');
+    expect(confidenceColor(LOW_CONFIDENCE)).toBe('amber');
+    expect(confidenceColor(0.69)).toBe('red');
+  });
+
+  it('treats only numbers as having a confidence', () => {
+    expect(hasConfidence(0)).toBe(true);
+    expect(hasConfidence(null)).toBe(false);
+    expect(hasConfidence(undefined)).toBe(false);
+  });
+});
+
+describe('consistency helpers', () => {
+  it('is green only when every repetition agreed', () => {
+    expect(consistencyColor(100)).toBe('green');
+    expect(consistencyColor(80)).toBe('amber');
+    expect(consistencyColor(60)).toBe('amber');
+    expect(consistencyColor(50)).toBe('red');
+  });
+
+  it('formats a score as a whole percentage', () => {
+    expect(formatConsistency(66.6667)).toBe('67%');
+  });
+
+  it('counts the repetitions that agree with the verdict, leaving failures out', () => {
+    const repetition = (verdict: string | null, status = 'Success') => ({
+      status,
+      verdict,
+      reasoning: null,
+      error: null,
+    });
+    expect(
+      agreementLabel(
+        result({
+          verdict: 'False',
+          repetitions: [repetition('False'), repetition('true'), repetition('false'), repetition(null, 'Error')],
+        })
+      )
+    ).toBe('2/3');
+    expect(agreementLabel(result())).toBeNull();
   });
 });

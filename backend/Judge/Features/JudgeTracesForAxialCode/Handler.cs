@@ -9,8 +9,16 @@ using Serilog;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Interfaces;
+using Shared.Llm;
+using System.ClientModel;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OllamaSharp;
+using OllamaSharp.Models;
+using ChatCompletion = OpenAI.Chat.ChatCompletion;
+using ChatCompletionOptions = OpenAI.Chat.ChatCompletionOptions;
 using Traces.Contracts.Features.InternalGetTraceTranscripts;
 
 namespace Judge.Features.JudgeTracesForAxialCode;
@@ -22,10 +30,13 @@ public class JudgeTracesForAxialCodeHandler
 
     private static readonly JsonSerializerOptions LlmJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
+    // Low but not zero: verdicts stay stable without making the model fully deterministic.
+    private const float JudgeTemperature = 0.1f;
+
     private const string OutputFormatInstruction = """
 
-        Finish your response with exactly one JSON object and nothing after it:
-        {"reasoning": "<your non-empty explanation of the verdict>", "result": true or false}
+        Respond with exactly one JSON object and nothing after it, giving the verdict first:
+        {"result": true or false, "reasoning": "<your non-empty explanation of the verdict>"}
         """;
 
     private readonly JudgeDbContext _dbContext;
@@ -122,46 +133,38 @@ public class JudgeTracesForAxialCodeHandler
             var results = new List<TraceJudgeResultViewModel>();
             foreach (var trace in tracesToJudge)
             {
-                var result = await JudgeSingleTraceAsync(
+                var result = await JudgeItemAsync(
                     request.UserId,
                     judge.Content,
                     trace.Transcript,
+                    request.CheckConsistency,
                     cancellationToken
                 );
                 results.Add(
-                    new TraceJudgeResultViewModel
+                    result with
                     {
                         TraceId = trace.TraceId,
                         JudgeTemplateId = judge.JudgeTemplateId,
-                        Status = result.IsError ? "Error" : "Success",
-                        Verdict = result.IsError ? null : (result.Value.Result ? "True" : "False"),
-                        Reasoning = result.IsError ? null : result.Value.Reasoning,
-                        Error = result.IsError ? result.ErrorCode!.Value.ToString() : null,
-                        JudgingTrace = true
+                        JudgingTrace = true,
                     }
                 );
             }
 
-
             foreach (var rawdata in rawDataToJudgeList)
             {
-                var result = await JudgeSingleTraceAsync(
+                var result = await JudgeItemAsync(
                     request.UserId,
                     judge.Content,
                     rawdata.Output,
+                    request.CheckConsistency,
                     cancellationToken
                 );
-
                 results.Add(
-                    new TraceJudgeResultViewModel
+                    result with
                     {
                         TraceId = rawdata.RawLLMOutputId,
                         JudgeTemplateId = judge.JudgeTemplateId,
-                        Status = result.IsError ? "Error" : "Success",
-                        Verdict = result.IsError ? null : (result.Value.Result ? "True" : "False"),
-                        Reasoning = result.IsError ? null : result.Value.Reasoning,
-                        Error = result.IsError ? result.ErrorCode!.Value.ToString() : null,
-                        JudgingTrace = false
+                        JudgingTrace = false,
                     }
                 );
             }
@@ -226,15 +229,21 @@ public class JudgeTracesForAxialCodeHandler
     {
         public required bool Result { get; init; }
         public required string Reasoning { get; init; }
+
+        /// <summary>Probability (0-1) of the chosen verdict, or null when the provider gave no log probabilities.</summary>
+        public double? Confidence { get; init; }
     }
 
+    // The verdict comes before the reasoning, so its token probability (the confidence) reflects the model's
+    // own doubt. Generated after the reasoning, the verdict just follows from it and is always ~100% likely.
+    // The JSON schema keeps this property order.
     private sealed record JudgeResultJson
     {
-        [JsonPropertyName("reasoning")]
-        public required string Reasoning { get; init; }
-
         [JsonPropertyName("result")]
         public required bool Result { get; init; }
+
+        [JsonPropertyName("reasoning")]
+        public required string Reasoning { get; init; }
     }
 
     private static JudgeVerdict ParseJudgeResponse(string responseText)
@@ -284,45 +293,160 @@ public class JudgeTracesForAxialCodeHandler
         return new JudgeVerdict { Result = parsed.Result, Reasoning = parsed.Reasoning.Trim() };
     }
 
-    private async Task<Result<JudgeVerdict>> JudgeSingleTraceAsync(
+    /// <summary>
+    /// Judges one trace or raw output, once, or <see cref="JudgeConsistency.Repetitions"/> times when
+    /// <paramref name="checkConsistency"/> is set. TraceId, JudgeTemplateId and JudgingTrace are set by the caller.
+    /// </summary>
+    private async Task<TraceJudgeResultViewModel> JudgeItemAsync(
         Guid userId,
         string judgeInstructions,
-        string traceContent,
+        string content,
+        bool checkConsistency,
         CancellationToken cancellationToken
     )
     {
         var chatClientResult = await GetChatClientAsync(userId, cancellationToken);
         if (chatClientResult.IsError)
         {
-            return chatClientResult.ErrorCode;
+            return FailedResult(chatClientResult.ErrorCode!.Value);
         }
 
-        var messages = new List<ChatMessage>
+        var chatClient = chatClientResult.Value;
+        var prompt = $"{judgeInstructions}\n\nTrace to evaluate:\n{content}\n{OutputFormatInstruction}";
+
+        if (!checkConsistency)
         {
-            new(ChatRole.User, $"{judgeInstructions}\n\nTrace to evaluate:\n{traceContent}\n{OutputFormatInstruction}"),
+            var result = await JudgeOnceAsync(chatClient, prompt, JudgeTemperature, cancellationToken);
+            return result.IsError ? FailedResult(result.ErrorCode!.Value) : SucceededResult(result.Value);
+        }
+
+        // The repetitions are started together; the LLM request limit decides how many run at once.
+        // They use the model's default temperature: with the low judging temperature every repetition would
+        // give the same answer, and the consistency score would always be 100.
+        var repetitions = await Task.WhenAll(
+            Enumerable
+                .Range(0, JudgeConsistency.Repetitions)
+                .Select(_ => JudgeOnceAsync(chatClient, prompt, temperature: null, cancellationToken))
+        );
+        var repetitionViewModels = repetitions.Select(ToRepetitionViewModel).ToList();
+
+        var summary = JudgeConsistency.Summarise(
+            repetitions.Select(r => r.IsError ? (bool?)null : r.Value.Result).ToList()
+        );
+        if (summary is null)
+        {
+            return FailedResult(repetitions[0].ErrorCode!.Value) with { Repetitions = repetitionViewModels };
+        }
+
+        var agreeing = repetitions.Where(r => !r.IsError && r.Value.Result == summary.Verdict).Select(r => r.Value).ToList();
+        var confidences = agreeing.Where(v => v.Confidence is not null).Select(v => v.Confidence!.Value).ToList();
+
+        return SucceededResult(agreeing[0]) with
+        {
+            Confidence = confidences.Count == 0 ? null : confidences.Average(),
+            Consistency = summary.Score,
+            IsTie = summary.IsTie,
+            Repetitions = repetitionViewModels,
+        };
+    }
+
+    private static TraceJudgeResultViewModel SucceededResult(JudgeVerdict verdict) =>
+        new()
+        {
+            TraceId = Guid.Empty,
+            JudgeTemplateId = Guid.Empty,
+            Status = "Success",
+            Verdict = verdict.Result ? "True" : "False",
+            Reasoning = verdict.Reasoning,
+            Confidence = verdict.Confidence,
         };
 
-        // Constrains the model to {"reasoning": string, "result": bool}, both required.
-        var options = new ChatOptions
+    private static TraceJudgeResultViewModel FailedResult(ErrorCode error) =>
+        new()
         {
-            ResponseFormat = ChatResponseFormat.ForJsonSchema<JudgeResultJson>(LlmJsonOptions),
+            TraceId = Guid.Empty,
+            JudgeTemplateId = Guid.Empty,
+            Status = "Error",
+            Error = error.ToString(),
         };
 
-        string responseText;
+    private static JudgeRepetitionViewModel ToRepetitionViewModel(Result<JudgeVerdict> result) =>
+        result.IsError
+            ? new JudgeRepetitionViewModel { Status = "Error", Error = result.ErrorCode!.Value.ToString() }
+            : new JudgeRepetitionViewModel
+            {
+                Status = "Success",
+                Verdict = result.Value.Result ? "True" : "False",
+                Reasoning = result.Value.Reasoning,
+                Confidence = result.Value.Confidence,
+            };
+
+    /// <param name="temperature">Sampling temperature; null keeps the model's default.</param>
+    private static async Task<Result<JudgeVerdict>> JudgeOnceAsync(
+        IChatClient chatClient,
+        string prompt,
+        float? temperature,
+        CancellationToken cancellationToken
+    )
+    {
+        string? responseText = null;
+        IReadOnlyList<TokenLogprob>? tokens = null;
+
+        // First ask for token log probabilities, used to compute the judge's confidence in its verdict.
+        // Ollama only returns them from its generate API, so that call goes to the native client, still
+        // under the shared request limit and timeout when the client is guarded.
         try
         {
-            var response = await chatClientResult.Value.GetResponseAsync(messages, options, cancellationToken);
-            responseText = response.Text;
+            var ollama = chatClient.GetService<OllamaApiClient>();
+            var guard = chatClient.GetService<OllamaGuardedChatClient>();
+            (responseText, tokens) = ollama is null
+                ? await ChatWithLogprobsAsync(chatClient, prompt, temperature, cancellationToken)
+                : guard is null
+                    ? await GenerateWithLogprobsAsync(ollama, prompt, temperature, cancellationToken)
+                    : await guard.RunAsync(
+                        token => GenerateWithLogprobsAsync(ollama, prompt, temperature, token),
+                        cancellationToken
+                    );
         }
-        catch (Exception ex)
+        catch (Exception ex) when (IsRejectedRequest(ex))
+        {
+            // The provider or model does not accept log probability options: judge without confidence.
+            Logger.Warning(ex, "Judge LLM rejected the log probability request; judging without confidence");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.Error(ex, "Error calling judge LLM");
-            return ErrorCode.LlmError;
+            return LlmErrors.ToErrorCode(ex);
+        }
+
+        if (responseText is null)
+        {
+            try
+            {
+                var response = await chatClient.GetResponseAsync(
+                    [new ChatMessage(ChatRole.User, prompt)],
+                    CreateChatOptions(temperature),
+                    cancellationToken
+                );
+                responseText = response.Text;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Error calling judge LLM");
+                return LlmErrors.ToErrorCode(ex);
+            }
         }
 
         try
         {
-            return ParseJudgeResponse(responseText);
+            var verdict = ParseJudgeResponse(responseText);
+            var confidence = tokens is { Count: > 0 } ? VerdictConfidence.Compute(tokens, verdict.Result) : null;
+            if (tokens is { Count: > 0 } && confidence is null)
+            {
+                Logger.Warning("Could not locate the verdict token in the judge's log probabilities");
+            }
+
+            return verdict with { Confidence = confidence };
         }
         catch (JsonException ex)
         {
@@ -330,6 +454,92 @@ public class JudgeTracesForAxialCodeHandler
             return ErrorCode.LlmError;
         }
     }
+
+    // Constrains the model to {"result": bool, "reasoning": string}, both required, in that order.
+    private static ChatOptions CreateChatOptions(float? temperature) =>
+        new()
+        {
+            ResponseFormat = ChatResponseFormat.ForJsonSchema<JudgeResultJson>(LlmJsonOptions),
+            Temperature = temperature,
+        };
+
+    /// <summary>OpenAI-compatible providers accept log probability options on a normal chat call.</summary>
+    private static async Task<(string Text, IReadOnlyList<TokenLogprob>? Tokens)> ChatWithLogprobsAsync(
+        IChatClient chatClient,
+        string prompt,
+        float? temperature,
+        CancellationToken cancellationToken
+    )
+    {
+        var options = CreateChatOptions(temperature);
+        options.RawRepresentationFactory = _ => new ChatCompletionOptions
+        {
+            IncludeLogProbabilities = true,
+            TopLogProbabilityCount = VerdictConfidence.TopAlternativeCount,
+        };
+
+        var response = await chatClient.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, prompt)],
+            options,
+            cancellationToken
+        );
+        var tokens = response.RawRepresentation is ChatCompletion completion
+            ? LogprobAdapters.FromOpenAi(completion)
+            : null;
+        return (response.Text, tokens);
+    }
+
+    /// <summary>
+    /// OllamaSharp only exposes log probabilities on the generate API, so Ollama is called through it
+    /// with the same single prompt and JSON schema as the chat call.
+    /// </summary>
+    private static async Task<(string Text, IReadOnlyList<TokenLogprob>? Tokens)> GenerateWithLogprobsAsync(
+        OllamaApiClient ollama,
+        string prompt,
+        float? temperature,
+        CancellationToken cancellationToken
+    )
+    {
+        var request = new GenerateRequest
+        {
+            Model = ollama.SelectedModel,
+            Prompt = prompt,
+            Format = ((ChatResponseFormatJson)CreateChatOptions(temperature).ResponseFormat!).Schema,
+            Logprobs = true,
+            TopLogprobs = VerdictConfidence.TopAlternativeCount,
+            Options = temperature is null ? null : new RequestOptions { Temperature = temperature },
+        };
+
+        var text = new StringBuilder();
+        var logprobs = new List<OllamaSharp.Models.Logprob>();
+        await foreach (var chunk in ollama.GenerateAsync(request, cancellationToken))
+        {
+            if (chunk is null)
+            {
+                continue;
+            }
+
+            text.Append(chunk.Response);
+            if (chunk.Logprobs is not null)
+            {
+                logprobs.AddRange(chunk.Logprobs);
+            }
+        }
+
+        return (text.ToString(), logprobs.Count > 0 ? LogprobAdapters.FromOllama(logprobs) : null);
+    }
+
+    /// <summary>
+    /// True when the provider refused the request itself (e.g. unsupported log probability options).
+    /// The guarded Ollama client wraps the original error in an <see cref="LlmException"/>.
+    /// </summary>
+    private static bool IsRejectedRequest(Exception ex) =>
+        (ex is LlmException { InnerException: { } inner } ? inner : ex) switch
+        {
+            ClientResultException { Status: 400 or 422 } => true,
+            HttpRequestException { StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity } => true,
+            _ => false,
+        };
 
     private async Task<Result<IChatClient>> GetChatClientAsync(Guid userId, CancellationToken cancellationToken)
     {

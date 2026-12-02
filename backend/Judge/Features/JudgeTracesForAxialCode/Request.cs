@@ -15,6 +15,9 @@ public record JudgeTracesForAxialCodeRequest : IRequest<Result<JudgeTracesForAxi
     public Guid[]? RawLLMOutputIds { get; init; }
     public Guid? TraceId { get; init; }
     public bool IsEvaluation { get; init; } = true;
+
+    /// <summary>Judge every item <see cref="JudgeConsistency.Repetitions"/> times to measure consistency (testing only).</summary>
+    public bool CheckConsistency { get; init; }
 }
 
 public sealed class JudgeTracesForAxialCodeRequestValidator : AbstractValidator<JudgeTracesForAxialCodeRequest>
@@ -24,5 +27,9 @@ public sealed class JudgeTracesForAxialCodeRequestValidator : AbstractValidator<
         RuleFor(x => x.ProjectId).NotEmpty();
         RuleFor(x => x.ProjectVersionId).NotEmpty();
         RuleFor(x => x.UserId).NotEmpty();
+        RuleFor(x => x.CheckConsistency)
+            .Equal(false)
+            .When(x => x.IsEvaluation)
+            .WithMessage("Consistency can only be checked when testing judge templates.");
     }
 }

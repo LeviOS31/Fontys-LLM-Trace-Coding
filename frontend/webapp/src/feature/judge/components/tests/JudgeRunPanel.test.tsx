@@ -44,6 +44,8 @@ function renderPanel(overrides: Overrides = {}) {
     canRun: true,
     loading: false,
     error: null as RunError | null,
+    checkConsistency: false,
+    onCheckConsistencyChange: vi.fn(),
     ...overrides,
   };
   const view = render(
@@ -111,5 +113,21 @@ it('opens the editor for a template via its Edit button', () => {
 it('does not show the template preview in evaluation mode', () => {
   renderPanel({ mode: 'run', selectedTemplates: templates });
   expect(screen.queryByRole('button', { name: /edit/i })).not.toBeInTheDocument();
+});
+
+it('offers the consistency check in testing mode', () => {
+  const { onCheckConsistencyChange } = renderPanel();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Check consistency \(judge each trace 5×\)/ }));
+  expect(onCheckConsistencyChange).toHaveBeenCalledWith(true);
+});
+
+it('shows the consistency check as ticked when it is on', () => {
+  renderPanel({ checkConsistency: true });
+  expect(screen.getByRole('checkbox', { name: /Check consistency/ })).toBeChecked();
+});
+
+it('does not offer the consistency check in evaluation mode', () => {
+  renderPanel({ mode: 'run' });
+  expect(screen.queryByRole('checkbox', { name: /Check consistency/ })).not.toBeInTheDocument();
 });
 });

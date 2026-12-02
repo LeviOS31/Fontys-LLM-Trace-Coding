@@ -21,6 +21,21 @@ export type JudgeResult = {
   reasoning: string | null;
   error: string | null;
   judgingTrace: boolean; //true if trace is judged, false if raw LLM output is judged
+  // Probability (0-1) the judge gave its verdict token; null/absent when the provider returned no logprobs.
+  confidence?: number | null;
+  // Share (0-100) of the repeated judgements that agreed; absent when consistency was not checked.
+  consistency?: number | null;
+  isTie?: boolean;
+  repetitions?: JudgeRepetition[] | null;
+};
+
+// One of the repeated judgements of the same item (consistency check).
+export type JudgeRepetition = {
+  status: string;
+  verdict: string | null;
+  reasoning: string | null;
+  confidence?: number | null;
+  error: string | null;
 };
 
 // Response of the POST that runs the judge.
@@ -36,7 +51,40 @@ export type JudgeRunSummary = {
   falseCount: number;
   failedCount: number;
   feedback: string | null;
+  averageConfidence?: number | null; // null when no result has a confidence
+  lowConfidenceCount?: number;
+  averageConsistency?: number | null; // null when consistency was not checked
+  inconsistentCount?: number;
 };
+
+// Below this the judge's verdict counts as low confidence (kept in sync with the backend).
+export const LOW_CONFIDENCE = 0.7;
+const HIGH_CONFIDENCE = 0.9;
+
+export const hasConfidence = (value: number | null | undefined): value is number =>
+  typeof value === 'number';
+
+export const confidenceColor = (value: number) =>
+  value >= HIGH_CONFIDENCE ? 'green' : value >= LOW_CONFIDENCE ? 'amber' : 'red';
+
+export const formatConfidence = (value: number) => `${Math.round(value * 100)}%`;
+
+// How many times each item is judged when consistency is checked (kept in sync with the backend).
+export const CONSISTENCY_REPETITIONS = 5;
+
+// 100 = every repetition agreed. 60 is the lowest score without failures (3 of 5); a tie scores 50.
+export const consistencyColor = (score: number) =>
+  score >= 100 ? 'green' : score >= 60 ? 'amber' : 'red';
+
+export const formatConsistency = (score: number) => `${Math.round(score)}%`;
+
+// "4/5": repetitions that agree with the verdict, out of those that produced one.
+export function agreementLabel(result: JudgeResult): string | null {
+  const done = (result.repetitions ?? []).filter((r) => r.status.toLowerCase() === 'success');
+  if (done.length === 0) return null;
+  const agreeing = done.filter((r) => r.verdict?.toLowerCase() === result.verdict?.toLowerCase());
+  return `${agreeing.length}/${done.length}`;
+}
 
 export type JudgeRunListItem = JudgeRunSummary & { name: string | null };
 

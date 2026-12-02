@@ -123,4 +123,24 @@ describe('JudgeRunCard', () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
   });
+
+  it('shows the average confidence when the run has one', () => {
+    renderCard({ averageConfidence: 0.62 });
+    expect(screen.getByText('62% confidence')).toHaveAttribute('data-accent-color', 'red');
+  });
+
+  it('hides the confidence badge for runs without confidence', () => {
+    renderCard({ averageConfidence: null });
+    expect(screen.queryByText(/confidence/)).not.toBeInTheDocument();
+  });
+
+  it('shows the average consistency when the run has one', () => {
+    renderCard({ averageConsistency: 92 });
+    expect(screen.getByText('92% consistent')).toHaveAttribute('data-accent-color', 'amber');
+  });
+
+  it('hides the consistency badge when consistency was not checked', () => {
+    renderCard();
+    expect(screen.queryByText(/consistent/)).not.toBeInTheDocument();
+  });
 });

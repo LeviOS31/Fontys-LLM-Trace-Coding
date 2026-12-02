@@ -35,6 +35,7 @@ public static class JudgeEndpoints
                         TraceCollectionIds = body.TraceCollectionIds,
                         IsEvaluation = body.IsEvaluation,
                         RawLLMOutputIds = body.RawLLMOutputIds,
+                        CheckConsistency = body.CheckConsistency,
                     };
                     var result = await mediator.Send(request);
 

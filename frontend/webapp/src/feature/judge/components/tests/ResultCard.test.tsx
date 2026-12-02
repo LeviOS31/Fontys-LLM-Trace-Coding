@@ -69,4 +69,64 @@ describe('ResultCard', () => {
     expect(screen.queryByText('The trace satisfies the criterion.')).not.toBeInTheDocument();
     expect(screen.queryByText('Model timed out')).not.toBeInTheDocument();
   });
+
+  describe('confidence', () => {
+    it.each([
+      [0.97, 'Confidence: 97%', 'green'],
+      [0.8, 'Confidence: 80%', 'amber'],
+      [0.55, 'Confidence: 55%', 'red'],
+    ])('shows confidence %s as %s in %s', (confidence, text, color) => {
+      renderCard({ confidence });
+      expect(screen.getByText(text)).toHaveAttribute('data-accent-color', color);
+    });
+
+    it('hides the confidence when the provider returned none', () => {
+      renderCard({ confidence: null });
+      expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('consistency', () => {
+    const repetition = (verdict: string | null, status = 'Success') => ({
+      status,
+      verdict,
+      reasoning: null,
+      error: status === 'Success' ? null : 'LlmError',
+    });
+
+    it('shows the score and how many repetitions agreed', () => {
+      renderCard({
+        consistency: 80,
+        repetitions: [
+          repetition('True'),
+          repetition('False'),
+          repetition('True'),
+          repetition('True'),
+          repetition('True'),
+        ],
+      });
+      expect(screen.getByText('Consistency: 80% (4/5)')).toHaveAttribute('data-accent-color', 'amber');
+    });
+
+    it('lists every repetition, including failed ones', () => {
+      renderCard({
+        consistency: 100,
+        repetitions: [repetition('True'), repetition(null, 'Error')],
+      });
+      expect(screen.getByText('Consistency: 100% (1/1)')).toHaveAttribute('data-accent-color', 'green');
+      expect(screen.getByText('#1 True')).toBeInTheDocument();
+      expect(screen.getByText('#2 Failed')).toBeInTheDocument();
+    });
+
+    it('marks a tie', () => {
+      renderCard({ consistency: 50, isTie: true, repetitions: [repetition('True'), repetition('False')] });
+      expect(screen.getByText('Consistency: 50% (tie)')).toHaveAttribute('data-accent-color', 'red');
+    });
+
+    it('hides consistency when it was not checked', () => {
+      renderCard();
+      expect(screen.queryByText(/Consistency/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Repetitions:')).not.toBeInTheDocument();
+    });
+  });
 });

@@ -1,6 +1,15 @@
-import { Box, Button, Callout, Flex, SegmentedControl, Spinner, Text } from '@radix-ui/themes';
+import {
+  Box,
+  Button,
+  Callout,
+  Checkbox,
+  Flex,
+  SegmentedControl,
+  Spinner,
+  Text,
+} from '@radix-ui/themes';
 import { AlertCircle, Gavel } from 'lucide-react';
-import type { JudgeTemplate, RunError } from '../hooks/judgeUtils';
+import { CONSISTENCY_REPETITIONS, type JudgeTemplate, type RunError } from '../hooks/judgeUtils';
 import JudgeTemplateSelect from './JudgeTemplateSelect';
 import TraceCollectionSelect from './TraceCollectionSelect';
 import { colors } from '../../../shared/styling/colors';
@@ -29,6 +38,9 @@ type Props = {
   readonly onCollectionChange: (ids: string[]) => void;
   readonly selectedTemplates: JudgeTemplate[];
   readonly onEditTemplate: (templateId: string) => void;
+  // Judge every item several times to measure consistency (testing mode only).
+  readonly checkConsistency: boolean;
+  readonly onCheckConsistencyChange: (checked: boolean) => void;
 };
 
 export default function RunJudgePanel({
@@ -46,6 +58,8 @@ export default function RunJudgePanel({
   onCollectionChange,
   selectedTemplates,
   onEditTemplate,
+  checkConsistency,
+  onCheckConsistencyChange,
 }: Props) {
   return (
     <Box
@@ -102,6 +116,24 @@ export default function RunJudgePanel({
 
           {mode === 'testing' && selectedTemplates.length > 0 && (
             <TemplatePreviewList templates={selectedTemplates} onEdit={onEditTemplate} />
+          )}
+
+          {mode === 'testing' && (
+            <Text as="label" size="2">
+              <Flex gap="2" align="start">
+                <Checkbox
+                  checked={checkConsistency}
+                  onCheckedChange={(checked) => onCheckConsistencyChange(checked === true)}
+                />
+                <Box>
+                  <Text as="span">Check consistency (judge each trace {CONSISTENCY_REPETITIONS}×)</Text>
+                  <Text as="p" size="1" color="gray">
+                    Shows whether the judge gives the same verdict every time. Makes{' '}
+                    {CONSISTENCY_REPETITIONS}× as many LLM calls.
+                  </Text>
+                </Box>
+              </Flex>
+            </Text>
           )}
 
           {mode === 'run' && (

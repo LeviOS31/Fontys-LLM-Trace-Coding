@@ -59,16 +59,28 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
                 })
                 .ToListAsync(cancellationToken);
 
-            var runs = runData.Select(r => new JudgeRunSummaryViewModel
-            {
-                JudgeRunId = r.JudgeRunId,
-                JudgeTemplateId = GetJudgeTemplateId(r.ResultsJson),
-                CreatedAt = r.CreatedAt,
-                TotalCount = r.TotalCount,
-                TrueCount = r.TrueCount,
-                FalseCount = r.FalseCount,
-                FailedCount = r.FailedCount,
-            }).ToList();
+            var runs = runData
+                .Select(r =>
+                {
+                    var results = GetResults(r.ResultsJson);
+                    var confidences = results.Where(x => x.Confidence is not null).Select(x => x.Confidence!.Value).ToList();
+                    var consistencies = results.Where(x => x.Consistency is not null).Select(x => x.Consistency!.Value).ToList();
+                    return new JudgeRunSummaryViewModel
+                    {
+                        JudgeRunId = r.JudgeRunId,
+                        JudgeTemplateId = GetJudgeTemplateId(r.ResultsJson),
+                        CreatedAt = r.CreatedAt,
+                        TotalCount = r.TotalCount,
+                        TrueCount = r.TrueCount,
+                        FalseCount = r.FalseCount,
+                        FailedCount = r.FailedCount,
+                        AverageConfidence = confidences.Count == 0 ? null : confidences.Average(),
+                        LowConfidenceCount = confidences.Count(c => c < JudgeRunSummaryViewModel.LowConfidenceThreshold),
+                        AverageConsistency = consistencies.Count == 0 ? null : consistencies.Average(),
+                        InconsistentCount = consistencies.Count(c => c < 100),
+                    };
+                })
+                .ToList();
 
             return new ListJudgeRunsResponse
             {
@@ -89,6 +101,12 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
             return ErrorCode.DatabaseError;
         }
     }
+
+    private static readonly JsonSerializerOptions CaseInsensitive = new() { PropertyNameCaseInsensitive = true };
+
+    // Older runs have no confidence or consistency fields; those stay null.
+    private static List<TraceJudgeResultViewModel> GetResults(string resultsJson) =>
+        JsonSerializer.Deserialize<List<TraceJudgeResultViewModel>>(resultsJson, CaseInsensitive) ?? [];
 
     private static Guid? GetJudgeTemplateId(string resultsJson)
     {

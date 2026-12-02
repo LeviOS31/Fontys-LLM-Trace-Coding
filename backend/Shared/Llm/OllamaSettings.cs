@@ -11,7 +11,7 @@ public sealed record OllamaSettings
 {
     public const string SectionName = "AI:Ollama";
 
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(300);
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(600);
     public const int DefaultMaxConcurrentRequests = 1;
 
     /// <summary>How long one LLM request may take once it is sent; time spent waiting for a free slot is not counted.</summary>

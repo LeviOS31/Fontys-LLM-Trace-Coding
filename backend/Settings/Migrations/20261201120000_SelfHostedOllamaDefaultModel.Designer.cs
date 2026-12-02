@@ -52,7 +52,7 @@ namespace Settings.Migrations
                         {
                             UserId = new Guid("ec1145a3-869d-4b06-b4ae-7308d85839b7"),
                             Endpoint = "http://localhost:11434/",
-                            Model = "qwen3.5:9b",
+                            Model = "qwen3.5:35b-a3b",
                             Provider = "ollama"
                         });
                 });

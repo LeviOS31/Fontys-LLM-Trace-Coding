@@ -18,7 +18,7 @@ public class SettingsDbContextMigrationsTests
                 {
                     ["AI:Provider"] = "ollama",
                     ["AI:ollama:Endpoint"] = "http://localhost:11434/",
-                    ["AI:ollama:Model"] = "qwen3.5:9b",
+                    ["AI:ollama:Model"] = "qwen3.5:35b-a3b",
                 }
             )
             .Build();

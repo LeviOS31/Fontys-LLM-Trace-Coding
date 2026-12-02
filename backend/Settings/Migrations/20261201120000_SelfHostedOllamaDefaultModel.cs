@@ -13,7 +13,7 @@ namespace Settings.Migrations
     {
         private const string SeededUserId = "ec1145a3-869d-4b06-b4ae-7308d85839b7";
         private const string CloudModel = "gpt-oss:120b-cloud";
-        private const string SelfHostedModel = "qwen3.5:9b";
+        private const string SelfHostedModel = "qwen3.5:35b-a3b";
 
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

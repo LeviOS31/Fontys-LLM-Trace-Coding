@@ -18,7 +18,7 @@ public class OllamaSettingsTests
     {
         var settings = Read();
 
-        settings.Timeout.ShouldBe(TimeSpan.FromSeconds(300));
+        settings.Timeout.ShouldBe(TimeSpan.FromSeconds(600));
         settings.MaxConcurrentRequests.ShouldBe(1);
         settings.ContextLength.ShouldBeNull();
         settings.Think.ShouldBeNull();

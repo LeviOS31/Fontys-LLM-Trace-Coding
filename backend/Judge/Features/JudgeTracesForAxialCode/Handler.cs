@@ -115,6 +115,19 @@ public class JudgeTracesForAxialCodeHandler
             return ErrorCode.EntityNotFound;
         }
 
+        var inputProblems = JudgeRunValidator.CheckInputs(
+            request.JudgeTemplateIds.Append(Guid.NewGuid()), //.Append(Guid.NewGuid()) to test the validator
+            templateResult.Value.JudgeTemplates.Select(t => t.JudgeTemplateId),
+            request.RawLLMOutputIds ?? [],
+            rawDataToJudgeList,
+            tracesToJudge
+        );
+        if (inputProblems.Count > 0)
+        {
+            Logger.Warning("Judge run rejected: {Problems}", inputProblems);
+            return ErrorCode.InvalidRequest;
+        }
+
         // 4. Judge each trace
         var resultsformatted = new List<List<TraceJudgeResultViewModel>>();
         foreach (var judge in templateResult.Value.JudgeTemplates)
@@ -164,6 +177,17 @@ public class JudgeTracesForAxialCodeHandler
                         JudgingTrace = false
                     }
                 );
+            }
+
+            var expectedIds = tracesToJudge
+                .Select(t => t.TraceId)
+                .Concat(rawDataToJudgeList.Select(r => r.RawLLMOutputId))
+                .ToList();
+            var resultProblems = JudgeRunValidator.CheckResults(results, judge.JudgeTemplateId, expectedIds);
+            if (resultProblems.Count > 0)
+            {
+                Logger.Error("Judge output failed validation: {Problems}", resultProblems);
+                return ErrorCode.InvalidRequest;
             }
 
             resultsformatted.Add(results);

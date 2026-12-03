@@ -1,4 +1,3 @@
-using AxialCodes.Contracts.Features.InternalGetAllAxialCodesByVersion;
 using Judge.Data;
 using Judge.Features.JudgeTracesForAxialCode;
 using JudgeTemplates.Contracts.Features.InternalGetJudgeTemplates;
@@ -20,9 +19,9 @@ public class JudgeTracesForAxialCodeHandlerTests
     private static readonly Guid _projectId = new("68DF6625-60EA-4E0A-8F29-29DE14197024");
     private static readonly Guid _projectVersionId = new("68DF6625-60EA-4E0A-8F29-29DE14197025");
     private static readonly Guid[] _axialCodeIds =
-    {
+    [
         new("68DF6625-60EA-4E0A-8F29-29DE14197026")
-    };
+    ];
     private static readonly Guid _userId = new("CE97539F-4189-44FC-A87F-CFA3EDB177ED");
     private static readonly Guid _traceId1 = new("11111111-1111-1111-1111-111111111111");
     private static readonly Guid _traceId2 = new("22222222-2222-2222-2222-222222222222");
@@ -45,23 +44,6 @@ public class JudgeTracesForAxialCodeHandlerTests
             TraceCollectionId = traceCollectionId,
         };
 
-    private static Result<InternalGetAllAxialCodesByVersionResponse> AxialCodes(params Guid[] traceIds) =>
-        new InternalGetAllAxialCodesByVersionResponse
-        {
-            AxialCodes =
-            [
-                new()
-                {
-                    AxialCodeId = _axialCodeIds[0],
-                    Label = "Test Label",
-                    Description = "Test Description",
-                    IsActive = true,
-                    TraceIds = traceIds.ToList(),
-                },
-            ],
-        };
-
-    // Target-typed new() avoids naming the transcript item type.
     private static Result<InternalGetTraceTranscriptsResponse> Transcripts(params Guid[] ids) =>
         ids.Length switch
         {
@@ -99,7 +81,7 @@ public class JudgeTracesForAxialCodeHandlerTests
                         [
                             new()
                             {
-                                JudgeTemplateId = Guid.NewGuid(),
+                                JudgeTemplateId = _axialCodeIds[0],
                                 Content = TemplateContent,
                                 IsDeprecated = false,
                             },
@@ -168,6 +150,7 @@ public class JudgeTracesForAxialCodeHandlerTests
     }
 
     private static IChatClientBuilder CreateBuilder(IChatClient client) => new FakeChatClientBuilder(client);
+
     private static async Task AssertLlmNotCalled(IChatClient client) =>
         await client
             .DidNotReceive()
@@ -189,7 +172,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         result.Value!.JudgeCollectionId.ShouldNotBe(Guid.Empty);
         var item = result.Value.Results.Single().First();
         item.TraceId.ShouldBe(_traceId1);
@@ -211,7 +194,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(_traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Success");
         item.Verdict.ShouldBe("False");
@@ -230,6 +213,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Success");
         item.Verdict.ShouldBe("True");
@@ -248,6 +232,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Success");
         item.Reasoning.ShouldBe("It uses {placeholders} here.");
@@ -265,6 +250,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         result.Value!.Results.Single().First().Reasoning.ShouldBe("Padded.");
     }
 
@@ -280,7 +266,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Verdict.ShouldBeNull();
@@ -300,6 +286,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Verdict.ShouldBeNull();
@@ -318,6 +305,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Error.ShouldBe(ErrorCode.LlmError.ToString());
@@ -336,7 +324,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Error.ShouldBe(ErrorCode.LlmError.ToString());
@@ -361,6 +349,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Error.ShouldBe(ErrorCode.EntityNotFound.ToString());
@@ -427,16 +416,14 @@ public class JudgeTracesForAxialCodeHandlerTests
         // Arrange
         await using var context = new JudgeDbContext(CreateOptions());
         var (builder, _) = CreateChatClient(TrueResponse, TrueResponse);
-        var mediator = CreateMediator(
-            transcripts: Transcripts(_traceId1, _traceId2)
-        );
+        var mediator = CreateMediator(transcripts: Transcripts(_traceId1, _traceId2));
         var handler = new JudgeTracesForAxialCodeHandler(context, mediator, builder);
 
         // Act
         var result = await handler.Handle(CreateRequest(traceCollectionId: _traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         result.Value!.Results.First().Select(r => r.TraceId).ToList().ShouldBe([_traceId1, _traceId2]);
     }
 
@@ -453,7 +440,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId2), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         result.Value!.Results.Single().First().TraceId.ShouldBe(_traceId2);
     }
 
@@ -475,27 +462,26 @@ public class JudgeTracesForAxialCodeHandlerTests
         await AssertLlmNotCalled(client);
     }
 
-    // TODO: replace with correct test
-    //[Fact]
-    //public async Task WhenNoTracesMatch_ReturnSuccessWithEmptyRun()
-    //{
-    //    // Arrange
-    //    var options = CreateOptions();
-    //    await using var context = new JudgeDbContext(options);
-    //    var (builder, client) = CreateChatClient();
-    //    var mediator = CreateMediator( transcripts: Transcripts(_traceId1));
-    //    var handler = new JudgeTracesForAxialCodeHandler(context, mediator, builder);
+    [Fact]
+    public async Task WhenNoTracesOrRawOutputsProvided_ReturnEntityNotFoundAndDoNotPersistRun()
+    {
+        // Arrange
+        var options = CreateOptions();
+        await using var context = new JudgeDbContext(options);
+        var (builder, client) = CreateChatClient();
+        var mediator = CreateMediator(transcripts: Transcripts(_traceId1));
+        var handler = new JudgeTracesForAxialCodeHandler(context, mediator, builder);
 
-    //    // Act
-    //    var result = await handler.Handle(CreateRequest(), CancellationToken.None);
+        // Act
+        var result = await handler.Handle(CreateRequest(), CancellationToken.None);
 
-    //    // Assert
-    //    result.IsSuccess.ShouldBeTrue();
-    //    result.Value!.Results.ShouldBeEmpty();
-    //    await AssertLlmNotCalled(client);
-    //    await using var verifyContext = new JudgeDbContext(options);
-    //    (await verifyContext.JudgeRuns.SingleAsync()).TotalCount.ShouldBe(0);
-    //}
+        // Assert
+        result.IsSuccess.ShouldBeFalse();
+        result.ErrorCode.ShouldBe(ErrorCode.EntityNotFound);
+        await AssertLlmNotCalled(client);
+        await using var verifyContext = new JudgeDbContext(options);
+        (await verifyContext.JudgeRuns.AnyAsync()).ShouldBeFalse();
+    }
 
     [Fact]
     public async Task WhenRequestIsValid_SendTemplateAndTranscriptToLlmWithResponseFormat()

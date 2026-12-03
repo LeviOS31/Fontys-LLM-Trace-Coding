@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Box, Button, Card, Code, Flex, Grid, SegmentedControl, Text } from '@radix-ui/themes';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, Copy } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Sparkles } from 'lucide-react';
 import { getEvaluatedTraceIds } from '../../../shared/api/judgeFeedback';
 import {
   formatDate,
@@ -14,6 +14,7 @@ import ResultCard from './ResultCard';
 import { SectionHead, SummaryStat } from './Primitives';
 import JudgeTraceDialog from './JudgeTraceDialog';
 import JudgeEvaluation, { type JudgeEvaluationFeedback } from './JudgeEvalutation';
+import ImproveJudgeTemplateModal from './ImproveJudgeTemplateModal';
 import styles from './JudgeRunPanel.module.css';
 
 type View = 'formatted' | 'raw';
@@ -44,6 +45,7 @@ export default function JudgeRunDetails({
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const [evaluatingResults, setEvaluatingResults] = useState(false);
   const [evaluationTraceId, setEvaluationTraceId] = useState<string | null>(null);
+  const [improvingTemplate, setImprovingTemplate] = useState(false);
   const [newlyEvaluatedTraceIds, setNewlyEvaluatedTraceIds] = useState<Set<string>>(
     () => new Set()
   );
@@ -69,6 +71,8 @@ export default function JudgeRunDetails({
     newlyEvaluatedTraceIds.forEach((traceId) => traceIds.add(traceId));
     return traceIds;
   }, [feedbackQuery.data, newlyEvaluatedTraceIds]);
+  const judgeTemplateId =
+    run.judgeTemplateId ?? results?.find((result) => result.judgeTemplateId)?.judgeTemplateId;
   const markTraceEvaluated = (traceId: string, feedback: JudgeEvaluationFeedback) => {
     setNewlyEvaluatedTraceIds((current) => new Set(current).add(traceId));
     setSavedFeedbackByTraceId((current) => ({ ...current, [traceId]: feedback }));
@@ -114,28 +118,41 @@ export default function JudgeRunDetails({
           </div>
           {
             evaluating ?
-            <Button
-              className={styles.testingButton}
-              onClick={() => {
-                if (evaluatingResults) {
-                  setEvaluatingResults(false);
-                } else {
-                  setEvaluationTraceId(null);
-                  setEvaluatingResults(true);
+            <Flex gap="2" align="center">
+              <Button
+                className={styles.testingButton}
+                onClick={() => {
+                  if (evaluatingResults) {
+                    setEvaluatingResults(false);
+                  } else {
+                    setEvaluationTraceId(null);
+                    setEvaluatingResults(true);
+                  }
+                }}
+                disabled={
+                  !results?.length ||
+                  feedbackQuery.isPending ||
+                  feedbackQuery.isFetching ||
+                  feedbackQuery.isError
                 }
-              }}
-              disabled={
-                !results?.length ||
-                feedbackQuery.isPending ||
-                feedbackQuery.isFetching ||
-                feedbackQuery.isError
-              }
-              style={{
-                alignSelf: 'flex-start',
-              }}
-            >
-              evaluate results
-            </Button>
+                style={{
+                  alignSelf: 'flex-start',
+                }}
+              >
+                evaluate results
+              </Button>
+              {evaluatedTraceIds.size > 0 && (
+                <Button
+                  type="button"
+                  variant="soft"
+                  onClick={() => setImprovingTemplate(true)}
+                  disabled={!judgeTemplateId}
+                >
+                  <Sparkles size={15} />
+                  Improve the Judge
+                </Button>
+              )}
+            </Flex>
             : null
           }
         </Flex>
@@ -259,6 +276,15 @@ export default function JudgeRunDetails({
             setEvaluatingResults(false);
             setEvaluationTraceId(null);
           }}
+        />
+      ) : improvingTemplate && judgeTemplateId ? (
+        <ImproveJudgeTemplateModal
+          projectId={projectId}
+          versionId={versionId}
+          judgeCollectionId={judgeCollectionId}
+          judgeRunId={run.judgeRunId}
+          judgeTemplateId={judgeTemplateId}
+          onClose={() => setImprovingTemplate(false)}
         />
       ) : selectedTraceId ? (
         <JudgeTraceDialog

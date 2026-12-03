@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Badge, Box, Button, Dialog, Flex, Text, TextArea } from '@radix-ui/themes';
+import { Badge, Box, Button, Dialog, Flex, ScrollArea, Text, TextArea } from '@radix-ui/themes';
 import { useQuery } from '@tanstack/react-query';
 import {
   editJudgeTraceFeedback,
@@ -299,16 +299,22 @@ export default function JudgeEvaluation({
           </Box>
           {selectedResult && (
             <Box
-            width={{ initial: '100%', sm: '280px' }}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              height: '100%',
-              flexShrink: 0,
-              minWidth: 0,
-              overflowY: 'hidden',
-              padding: 'var(--space-4)',
-            }}>
+              width={{ initial: '100%', sm: '280px' }}
+              style={{ height: '100%', flexShrink: 0, minHeight: 0, minWidth: 0 }}
+            >
+              <ScrollArea
+                type="hover"
+                scrollbars="vertical"
+                style={{ height: '100%', minHeight: 0 }}
+              >
+                <Box
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    width: '100%',
+                    padding: 'var(--space-4)',
+                  }}
+                >
             {!isEditing && (
               <Flex direction="column" gap="2" mb="3">
                 {savedFeedbackQuery.isPending && (
@@ -508,6 +514,8 @@ export default function JudgeEvaluation({
                   </Button>
                 </Flex>
               )}
+            </Box>
+              </ScrollArea>
             </Box>
           )}
         </Flex>

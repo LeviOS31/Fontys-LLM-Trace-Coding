@@ -116,7 +116,7 @@ public class JudgeTracesForAxialCodeHandler
         }
 
         var inputProblems = JudgeRunValidator.CheckInputs(
-            request.JudgeTemplateIds.Append(Guid.NewGuid()), //.Append(Guid.NewGuid()) to test the validator
+            request.JudgeTemplateIds, //.Append(Guid.NewGuid()) to test the validator
             templateResult.Value.JudgeTemplates.Select(t => t.JudgeTemplateId),
             request.RawLLMOutputIds ?? [],
             rawDataToJudgeList,
@@ -196,7 +196,7 @@ public class JudgeTracesForAxialCodeHandler
         // 5. Persist the run
         JudgeCollection judgeCollection = new JudgeCollection
         {
-            JudgeCollectionId = new Guid(),
+            JudgeCollectionId = Guid.NewGuid(),
             ProjectVersionId = request.ProjectVersionId,
             CreatedAt = DateTime.UtcNow,
             Name = $"Judge Collection {DateTime.UtcNow}",

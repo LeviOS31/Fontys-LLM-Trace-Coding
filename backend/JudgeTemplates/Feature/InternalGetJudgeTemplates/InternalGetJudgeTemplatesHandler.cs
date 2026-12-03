@@ -68,6 +68,7 @@ public class InternalGetJudgeTemplatesHandler
             JudgeTemplates = judgeTemplates.Select(jt => new JudgeTemplateViewModel
             {
                 JudgeTemplateId = jt.JudgeTemplateId,
+                Name = jt.JudgeTemplateName,
                 Content = DefaultJudgeTemplate.Render(
                     axialCodes.First(a => a.AxialCodeId == jt.AxialCodeId),
                     jt.CustomJudgeTemplateContent

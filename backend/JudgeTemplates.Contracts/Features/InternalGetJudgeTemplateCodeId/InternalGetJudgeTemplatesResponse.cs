@@ -8,6 +8,7 @@ public record InternalGetJudgeTemplatesResponse
 public record JudgeTemplateViewModel 
 {
     public required Guid JudgeTemplateId { get; init; }
+    public required string Name { get; init; }
     public required string Content { get; init; }
     public required bool IsDeprecated { get; init; }
 }

@@ -12,6 +12,7 @@ public record InternalGetTraceTranscriptsRequest : IRequest<Result<InternalGetTr
     public Guid? TraceCollectionId { get; init; }
     public Guid? TraceId { get; init; }
     public Guid[]? TraceCollectionIds { get; init; }
+    public Guid[]? TraceIds { get; init; }
 }
 
 public sealed class InternalGetTraceTranscriptsRequestValidator

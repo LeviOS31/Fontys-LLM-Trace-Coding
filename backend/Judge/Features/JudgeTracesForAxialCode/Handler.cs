@@ -2,6 +2,7 @@ using Judge.Data;
 using Judge.Data.Models;
 using JudgeTemplates.Contracts.Features.InternalGetJudgeTemplates;
 using Mediator;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using RawLLMOutputs.Contracts.Features.GetRawLLMOutput;
 using RawLLMOutputs.Contracts.Features.GetRawLLMOutputs;
@@ -74,6 +75,7 @@ public class JudgeTracesForAxialCodeHandler
                 TraceCollectionId = request.TraceCollectionId,
                 TraceCollectionIds = request.TraceCollectionIds,
                 TraceId = request.TraceId,
+                TraceIds = request.TraceIds,
             },
             cancellationToken
         );
@@ -86,9 +88,19 @@ public class JudgeTracesForAxialCodeHandler
 
         var tracesToJudge = request.TraceId.HasValue
             ? transcripts.Where(t => t.TraceId == request.TraceId.Value).ToList()
-            : request.TraceCollectionId.HasValue || request.TraceCollectionIds is { Length: > 0 }
+            : request.TraceIds is { Length: > 0 }
+                ? transcripts.Where(t => request.TraceIds.Contains(t.TraceId)).ToList()
+                : request.TraceCollectionId.HasValue || request.TraceCollectionIds is { Length: > 0 }
                 ? transcripts
                 : new List<TraceTranscriptViewModel>();
+
+        if (
+            request.TraceIds is { Length: > 0 }
+            && request.TraceIds.Distinct().Except(tracesToJudge.Select(trace => trace.TraceId)).Any()
+        )
+        {
+            return ErrorCode.EntityNotFound;
+        }
 
         var rawDataToJudgeList = new List<GetRawLLMOutputResponse>();
 
@@ -127,9 +139,13 @@ public class JudgeTracesForAxialCodeHandler
             Logger.Warning("Judge run rejected: {Problems}", inputProblems);
             return ErrorCode.InvalidRequest;
         }
+        if (templateResult.Value.JudgeTemplates.Length == 0)
+        {
+            return ErrorCode.InvalidRequest;
+        }
 
         // 4. Judge each trace
-        var resultsformatted = new List<List<TraceJudgeResultViewModel>>();
+        var resultsformatted = new List<(JudgeTemplateViewModel Template, List<TraceJudgeResultViewModel> Results)>();
         foreach (var judge in templateResult.Value.JudgeTemplates)
         {
             var results = new List<TraceJudgeResultViewModel>();
@@ -190,45 +206,111 @@ public class JudgeTracesForAxialCodeHandler
                 return ErrorCode.InvalidRequest;
             }
 
-            resultsformatted.Add(results);
+            resultsformatted.Add((judge, results));
         }
 
         // 5. Persist the run
-        JudgeCollection judgeCollection = new JudgeCollection
+        JudgeCollection? evaluationCollection = null;
+        if (request.IsEvaluation)
         {
-            JudgeCollectionId = Guid.NewGuid(),
-            ProjectVersionId = request.ProjectVersionId,
-            CreatedAt = DateTime.UtcNow,
-            Name = $"Judge Collection {DateTime.UtcNow}",
-            IsEvaluation = request.IsEvaluation,
-        };
-
-        try
-        {
-            _dbContext.JudgeCollections.Add(judgeCollection);
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            evaluationCollection = new JudgeCollection
+            {
+                JudgeCollectionId = Guid.NewGuid(),
+                ProjectVersionId = request.ProjectVersionId,
+                CreatedAt = DateTimeOffset.UtcNow,
+                Name = $"Judge Collection {DateTimeOffset.UtcNow}",
+                IsEvaluation = true,
+            };
+            try
+            {
+                _dbContext.JudgeCollections.Add(evaluationCollection);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Error saving judge collection");
+                return ErrorCode.DatabaseError;
+            }
         }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Error saving judge collection");
-            return ErrorCode.DatabaseError;
-        }
 
-        foreach (var judgeresults in resultsformatted)
+        Guid? firstCollectionId = null;
+        foreach (var (template, judgeResults) in resultsformatted)
         {
+            var judgeCollection = evaluationCollection;
+            if (!request.IsEvaluation)
+            {
+                judgeCollection = await _dbContext.JudgeCollections.FirstOrDefaultAsync(
+                    collection =>
+                        collection.ProjectVersionId == request.ProjectVersionId
+                        && !collection.IsEvaluation
+                        && collection.JudgeTemplateId == template.JudgeTemplateId,
+                    cancellationToken
+                );
+                if (judgeCollection is null)
+                {
+                    judgeCollection = new JudgeCollection
+                    {
+                        JudgeCollectionId = Guid.NewGuid(),
+                        ProjectVersionId = request.ProjectVersionId,
+                        JudgeTemplateId = template.JudgeTemplateId,
+                        CreatedAt = DateTimeOffset.UtcNow,
+                        Name = template.Name,
+                        IsEvaluation = false,
+                    };
+                    try
+                    {
+                        _dbContext.JudgeCollections.Add(judgeCollection);
+                        await _dbContext.SaveChangesAsync(cancellationToken);
+                    }
+                    catch (DbUpdateException ex)
+                    {
+                        _dbContext.Entry(judgeCollection).State = EntityState.Detached;
+                        Logger.Information(
+                            ex,
+                            "A concurrent judge run created collection for template {JudgeTemplateId}; reloading it",
+                            template.JudgeTemplateId
+                        );
+                        judgeCollection = await _dbContext.JudgeCollections.FirstOrDefaultAsync(
+                            collection =>
+                                collection.ProjectVersionId == request.ProjectVersionId
+                                && !collection.IsEvaluation
+                                && collection.JudgeTemplateId == template.JudgeTemplateId,
+                            cancellationToken
+                        );
+                        if (judgeCollection is null)
+                        {
+                            Logger.Error(ex, "Error saving judge collection for template {JudgeTemplateId}", template.JudgeTemplateId);
+                            return ErrorCode.DatabaseError;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex, "Error saving judge collection for template {JudgeTemplateId}", template.JudgeTemplateId);
+                        return ErrorCode.DatabaseError;
+                    }
+                }
+            }
+
+            if (judgeCollection is null)
+            {
+                Logger.Error("Could not resolve a judge collection for template {JudgeTemplateId}", template.JudgeTemplateId);
+                return ErrorCode.DatabaseError;
+            }
+
             var judgeRun = new JudgeRun
             {
                 JudgeRunId = Guid.NewGuid(),
                 JudgeCollectionId = judgeCollection.JudgeCollectionId,
-                ResultsJson = JsonSerializer.Serialize(judgeresults),
+                ResultsJson = JsonSerializer.Serialize(judgeResults),
                 CreatedAt = DateTimeOffset.UtcNow,
-                TotalCount = judgeresults.Count,
-                TrueCount = judgeresults.Count(r => r.Status == "Success" && r.Verdict == "True"),
-                FalseCount = judgeresults.Count(r => r.Status == "Success" && r.Verdict == "False"),
-                FailedCount = judgeresults.Count(r => r.Status == "Error"),
+                TotalCount = judgeResults.Count,
+                TrueCount = judgeResults.Count(r => r.Status == "Success" && r.Verdict == "True"),
+                FalseCount = judgeResults.Count(r => r.Status == "Success" && r.Verdict == "False"),
+                FailedCount = judgeResults.Count(r => r.Status == "Error"),
             };
 
             judgeCollection.judgeRuns.Add(judgeRun);
+            firstCollectionId ??= judgeCollection.JudgeCollectionId;
 
             try
             {
@@ -243,7 +325,17 @@ public class JudgeTracesForAxialCodeHandler
             }
         }
 
-        return new JudgeTracesForAxialCodeResponse { JudgeCollectionId = judgeCollection.JudgeCollectionId, Results = resultsformatted };
+        if (!firstCollectionId.HasValue)
+        {
+            Logger.Error("No judge runs were persisted for project version {ProjectVersionId}", request.ProjectVersionId);
+            return ErrorCode.DatabaseError;
+        }
+
+        return new JudgeTracesForAxialCodeResponse
+        {
+            JudgeCollectionId = firstCollectionId.Value,
+            Results = resultsformatted.Select(item => item.Results),
+        };
     }
 
     private sealed record JudgeVerdict

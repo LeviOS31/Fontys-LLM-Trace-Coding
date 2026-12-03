@@ -76,7 +76,13 @@ public class SetJudgedTraceFeedbackHandlerTests
                     {
                         JudgeTemplates =
                         [
-                            new() { JudgeTemplateId = _templateId, Content = "Template", IsDeprecated = false },
+                            new()
+                            {
+                                JudgeTemplateId = _templateId,
+                                Name = "Test template",
+                                Content = "Template",
+                                IsDeprecated = false,
+                            },
                         ],
                     }
             );

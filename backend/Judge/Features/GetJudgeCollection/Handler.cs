@@ -57,6 +57,7 @@ namespace Judge.Features.GetJudgeCollection
                     JudgeCollectionId = judgecollection.JudgeCollectionId,
                     Name = judgecollection.Name,
                     VersionId = judgecollection.ProjectVersionId,
+                    JudgeTemplateId = judgecollection.JudgeTemplateId,
                     CreatedAt = judgecollection.CreatedAt
                 };
             }

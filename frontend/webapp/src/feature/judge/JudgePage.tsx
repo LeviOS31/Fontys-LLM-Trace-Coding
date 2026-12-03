@@ -149,10 +149,12 @@ export default function JudgePage() {
         const data: RunListResponse = await res.json();
         setSummaries((prev) => (offset === 0 ? data.judgeRuns : [...prev, ...data.judgeRuns]));
         setTotals(data.totals);
+        return data.judgeRuns;
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
           setError({ message: 'Could not load judge runs.', raw: String(err) });
         }
+        return null;
       } finally {
         if (!signal?.aborted) setListLoading(false);
       }
@@ -251,6 +253,63 @@ export default function JudgePage() {
           raw: JSON.stringify(data, null, 2),
         });
       }
+    } catch (err) {
+      setError({ message: 'Request failed.', raw: String(err) });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const rerunImprovedTemplate = async (
+    sourceRun: JudgeRunListItem,
+    sourceResults: JudgeResult[] | null
+  ) => {
+    if (!sourceResults?.length) {
+      setError({ message: 'Cannot rerun this judge run without its results.', raw: '' });
+      return;
+    }
+
+    const judgeTemplateId =
+      sourceRun.judgeTemplateId ??
+      sourceResults.find((result) => result.judgeTemplateId)?.judgeTemplateId;
+    if (!judgeTemplateId) {
+      setError({ message: 'Could not identify the judge template for this run.', raw: '' });
+      return;
+    }
+
+    setRunning(true);
+    setError(null);
+    try {
+      const url = new URL(`/v1/projects/${projectId}/versions/${versionId}/judge`, BASE_URL);
+      const res = await fetch(url.toString(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          judgeTemplateIds: [judgeTemplateId],
+          traceIds: sourceResults
+            .filter((result) => result.judgingTrace)
+            .map((result) => result.traceId),
+          rawLLMOutputIds: sourceResults
+            .filter((result) => !result.judgingTrace)
+            .map((result) => result.traceId),
+          isEvaluation: false,
+        }),
+      });
+      const data: unknown = await res.json();
+      if (!res.ok || !isJudgeResponse(data)) {
+        setError({
+          message: res.ok
+            ? 'The judge returned an unexpected response.'
+            : `Request failed (${res.status}).`,
+          raw: JSON.stringify(data, null, 2),
+        });
+        return;
+      }
+
+      await loadCollections();
+      setSelectedCollectionId(data.judgeCollectionId);
+      const latestRuns = await loadRuns(data.judgeCollectionId);
+      setSelectedRunId(latestRuns?.[0]?.judgeRunId ?? null);
     } catch (err) {
       setError({ message: 'Request failed.', raw: String(err) });
     } finally {
@@ -404,6 +463,7 @@ export default function JudgePage() {
           resultsLoading={resultsLoading}
           onBack={() => setSelectedRunId(null)}
           evaluating={mode === 'testing'}
+          onRunImprovedTemplate={() => rerunImprovedTemplate(selectedRun, results)}
         />
       ) : selectedCollection ? (
         <JudgeOverview

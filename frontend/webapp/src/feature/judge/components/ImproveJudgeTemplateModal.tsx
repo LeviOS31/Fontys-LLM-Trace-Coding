@@ -24,6 +24,8 @@ type Props = {
   readonly judgeRunId: string;
   readonly judgeTemplateId: string;
   readonly onClose: () => void;
+  readonly onRunImprovedTemplate: () => void;
+  readonly canRunImprovedTemplate: boolean;
 };
 
 type TemplateChange = {
@@ -90,6 +92,8 @@ export default function ImproveJudgeTemplateModal({
   judgeRunId,
   judgeTemplateId,
   onClose,
+  onRunImprovedTemplate,
+  canRunImprovedTemplate,
 }: Props) {
   const [draft, setDraft] = useState<JudgeTemplateImprovementDraft | null>(null);
   const [templateContent, setTemplateContent] = useState('');
@@ -121,13 +125,16 @@ export default function ImproveJudgeTemplateModal({
     return () => controller.abort();
   }, [judgeCollectionId, judgeRunId, judgeTemplateId, projectId, versionId]);
 
-  const acceptChanges = () => {
+  const acceptChanges = (runAfterSave = false) => {
     if (!draft || isSaving) return;
     setSaveError(null);
     saveTemplate(
       { judgeTemplateId, content: templateContent },
       {
-        onSuccess: onClose,
+        onSuccess: () => {
+          onClose();
+          if (runAfterSave) onRunImprovedTemplate();
+        },
         onError: (error) => {
           setSaveError(error instanceof Error ? error.message : 'Could not save the template.');
         },
@@ -149,7 +156,9 @@ export default function ImproveJudgeTemplateModal({
         </Flex>
         <Dialog.Description size="2" color="gray" mb="4">
           This summary is based on saved evaluations from this run. The proposed template keeps your
-          existing prompt and adds guideline bullets. Accepting saves it as a new version.
+          existing prompt and adds guideline bullets. Accepting saves a new template version. Accept
+          and run also reruns these inputs and appends a separate run to this template&apos;s
+          collection; existing runs remain available.
         </Dialog.Description>
 
         {generationError ? (
@@ -282,11 +291,19 @@ export default function ImproveJudgeTemplateModal({
           </Button>
           <Button
             type="button"
-            onClick={acceptChanges}
+            onClick={() => acceptChanges()}
             disabled={!draft || !templateContent.trim() || isSaving}
           >
             {isSaving && <Spinner />}
             Accept changes
+          </Button>
+          <Button
+            type="button"
+            onClick={() => acceptChanges(true)}
+            disabled={!draft || !templateContent.trim() || isSaving || !canRunImprovedTemplate}
+          >
+            {isSaving && <Spinner />}
+            Accept and run
           </Button>
         </Flex>
       </Dialog.Content>

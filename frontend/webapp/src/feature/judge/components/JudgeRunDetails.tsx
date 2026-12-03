@@ -28,6 +28,7 @@ type Props = {
   readonly resultsLoading: boolean;
   readonly onBack: () => void;
   readonly evaluating: boolean;
+  readonly onRunImprovedTemplate: () => void;
 };
 
 export default function JudgeRunDetails({
@@ -39,6 +40,7 @@ export default function JudgeRunDetails({
   resultsLoading,
   onBack,
   evaluating,
+  onRunImprovedTemplate,
 }: Props) {
   const [view, setView] = useState<View>('formatted');
   const [copied, setCopied] = useState(false);
@@ -285,6 +287,8 @@ export default function JudgeRunDetails({
           judgeRunId={run.judgeRunId}
           judgeTemplateId={judgeTemplateId}
           onClose={() => setImprovingTemplate(false)}
+          onRunImprovedTemplate={onRunImprovedTemplate}
+          canRunImprovedTemplate={Boolean(results?.length && judgeTemplateId)}
         />
       ) : selectedTraceId ? (
         <JudgeTraceDialog

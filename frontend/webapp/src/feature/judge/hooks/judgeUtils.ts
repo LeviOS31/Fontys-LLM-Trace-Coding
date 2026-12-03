@@ -3,6 +3,7 @@ export type { JudgeTemplate } from '../../../shared/types/judgeTemplate';
 
 export type JudgeCollection = {
   judgeCollectionId: string;
+  judgeTemplateId?: string | null;
   name: string;
   versionId: string;
   createdAt: string;

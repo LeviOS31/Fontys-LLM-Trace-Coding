@@ -19,6 +19,12 @@ export type SetJudgeTraceFeedbackPayload = Omit<JudgeTraceFeedback, 'judgedTrace
   traceId: string;
 };
 
+export type JudgeTemplateImprovementDraft = {
+  guidelineSummary: string;
+  originalTemplateContent: string;
+  proposedTemplateContent: string;
+};
+
 function isJudgeTraceFeedback(value: unknown): value is JudgeTraceFeedback {
   if (!value || typeof value !== 'object') return false;
   const feedback = value as Record<string, unknown>;
@@ -123,4 +129,43 @@ export async function editJudgeTraceFeedback(
   if (!response.ok) {
     throw new Error(`Feedback update failed (${response.status})`);
   }
+}
+
+export async function improveJudgeTemplateFromFeedback(
+  { projectId, versionId, judgeCollectionId, judgeRunId }: JudgeRunFeedbackParams,
+  judgeTemplateId: string,
+  signal?: AbortSignal
+): Promise<JudgeTemplateImprovementDraft> {
+  const url = new URL(
+    `/v1/projects/${projectId}/versions/${versionId}/judgecollection/${judgeCollectionId}/judge-runs/${judgeRunId}/improve-template`,
+    BASE_URL
+  );
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ judgeTemplateId }),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(`Could not generate template improvements (${response.status})`);
+  }
+
+  const data: unknown = await response.json();
+  if (!data || typeof data !== 'object') {
+    throw new Error('The template improvement response was invalid.');
+  }
+  const draft = data as Record<string, unknown>;
+  if (
+    typeof draft.guidelineSummary !== 'string' ||
+    typeof draft.originalTemplateContent !== 'string' ||
+    typeof draft.proposedTemplateContent !== 'string'
+  ) {
+    throw new Error('The template improvement response was invalid.');
+  }
+  return {
+    guidelineSummary: draft.guidelineSummary,
+    originalTemplateContent: draft.originalTemplateContent,
+    proposedTemplateContent: draft.proposedTemplateContent,
+  };
 }

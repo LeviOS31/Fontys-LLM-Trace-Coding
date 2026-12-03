@@ -14,6 +14,7 @@ using Judge.Features.SetJudgedTraceFeedback;
 using Judge.Features.GetJudgedTraceFeedback;
 using Judge.Features.GetJudgedTraceFeedbacksforRun;
 using Judge.Features.EditJudgedTraceFeedback;
+using Judge.Features.ImproveJudgeTemplateFromFeedback;
 
 namespace Api.Endpoints.Judge;
 
@@ -302,6 +303,35 @@ public static class JudgeEndpoints
             }
             )
             .WithTags("Judge");
+
+        app.MapPost(
+            "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judgecollection/{judgeCollectionId:guid}/judge-runs/{judgeRunId:guid}/improve-template",
+            async (
+                Guid projectId,
+                Guid projectVersionId,
+                Guid judgeCollectionId,
+                Guid judgeRunId,
+                ImproveJudgeTemplateDto dto,
+                IMediator mediator,
+                CancellationToken cancellationToken
+            ) =>
+            {
+                var result = await mediator.Send(
+                    new ImproveJudgeTemplateFromFeedbackRequest
+                    {
+                        UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get user id from token
+                        ProjectId = projectId,
+                        ProjectVersionId = projectVersionId,
+                        JudgeCollectionId = judgeCollectionId,
+                        JudgeRunId = judgeRunId,
+                        JudgeTemplateId = dto.JudgeTemplateId,
+                    },
+                    cancellationToken
+                );
+                return result.ToHttpResult();
+            }
+        )
+        .WithTags("Judge");
     }
 }
    

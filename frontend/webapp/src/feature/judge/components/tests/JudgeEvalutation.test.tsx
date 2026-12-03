@@ -89,6 +89,8 @@ describe('JudgeEvaluation', () => {
     const reasoningInput = await screen.findByRole('textbox', { name: 'Your reasoning notes' });
     await waitFor(() => expect(reasoningInput).toHaveValue('Saved review notes'));
     expect(reasoningInput).toHaveValue('Saved review notes');
+    const scrollablePanel = reasoningInput.closest('[data-radix-scroll-area-viewport]');
+    expect(scrollablePanel).not.toBeNull();
     expect(reasoningInput).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Accept verdict' })).toHaveAttribute(
       'aria-pressed',

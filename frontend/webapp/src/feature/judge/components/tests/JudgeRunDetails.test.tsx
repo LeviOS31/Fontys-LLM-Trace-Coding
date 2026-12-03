@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { Theme } from '@radix-ui/themes';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getTrace } from '../../../../shared/api/traces';
@@ -11,6 +11,7 @@ vi.mock('../../../../shared/api/traces', () => ({ getTrace: vi.fn() }));
 vi.mock('../../../opencode/traceGroup/LLM/LlmContent', () => ({
   LlmContent: () => <div data-testid="loaded-trace-content" />,
 }));
+vi.mock('../JudgeTraceDialog', () => ({ default: () => null }));
 
 afterEach(() => {
   cleanup();
@@ -55,20 +56,22 @@ function renderDetails(
   feedbackResponse: { ok: boolean; status: number; json?: () => Promise<unknown> } = {
     ok: false,
     status: 404,
-  }
+  },
+  fetchImplementation?: typeof fetch
 ) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === 'POST') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ judgedTraceFeedbackId: 'feedback-1' }),
-        };
-      }
-      return feedbackResponse;
-    })
+    fetchImplementation ??
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ judgedTraceFeedbackId: 'feedback-1' }),
+          };
+        }
+        return feedbackResponse;
+      })
   );
   const props: React.ComponentProps<typeof JudgeRunDetails> = {
     run,
@@ -129,7 +132,9 @@ describe('JudgeRunDetails', () => {
     );
 
     expect(await screen.findByText('Evaluated')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View LLM content for trace trace-2' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'View LLM content for trace trace-2' })
+    ).toBeInTheDocument();
     expect(screen.queryAllByText('Evaluated')).toHaveLength(1);
   });
 
@@ -162,6 +167,110 @@ describe('JudgeRunDetails', () => {
       expect(screen.queryByRole('dialog', { name: 'Evaluate results' })).not.toBeInTheDocument()
     );
     expect(getTrace).toHaveBeenCalledTimes(1);
+  });
+
+  it('generates, edits, and saves an improvement from existing evaluations', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            guidelineSummary: 'Require evidence for every criterion.',
+            originalTemplateContent:
+              'Judge prompt\nJudging Guidelines:\n- Base guideline\n\nScoring rubric:\n- Rubric',
+            proposedTemplateContent:
+              'Judge prompt\nJudging Guidelines:\n- Require evidence for each criterion.\n\nScoring rubric:\n- Rubric',
+          }),
+        } as Response;
+      }
+      if (init?.method === 'PUT') {
+        return { ok: true, status: 200 } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ judgedTraceFeedbacks: [{ traceId: 'trace-1' }] }),
+      } as Response;
+    });
+    renderDetails({ evaluating: true }, { ok: false, status: 404 }, fetchMock as typeof fetch);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Improve the Judge/ }));
+
+    expect(await screen.findByRole('textbox', { name: 'Guideline summary' })).toHaveValue(
+      'Require evidence for every criterion.'
+    );
+    const preview = screen.getByRole('region', { name: 'Proposed template changes' });
+    expect(
+      within(preview).getByText('+ - Require evidence for each criterion.').style.backgroundColor
+    ).toBe('var(--green-3)');
+    expect(within(preview).getByText('- - Base guideline').style.backgroundColor).toBe(
+      'var(--red-3)'
+    );
+    const templateEditor = screen.getByRole('textbox', { name: 'Proposed Judge Template' });
+    const editedTemplate =
+      'Judge prompt\nJudging Guidelines:\n- User added guideline\n\nScoring rubric:';
+    fireEvent.change(templateEditor, { target: { value: editedTemplate } });
+    expect(within(preview).getByText('- - Base guideline').style.backgroundColor).toBe(
+      'var(--red-3)'
+    );
+    expect(within(preview).getByText('+ - User added guideline').style.backgroundColor).toBe(
+      'var(--green-3)'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Accept changes' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/judge-templates/template-1'),
+        expect.objectContaining({
+          method: 'PUT',
+          body: JSON.stringify({ content: editedTemplate }),
+        })
+      )
+    );
+    const generationRequest = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes('/judge-runs/run-1/improve-template')
+    );
+    expect(generationRequest?.[1]).toEqual(
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ judgeTemplateId: 'template-1' }),
+      })
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Improve the Judge' })).not.toBeInTheDocument()
+    );
+  });
+
+  it('cancels a generated improvement without saving the template', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            guidelineSummary: 'A proposed guideline.',
+            originalTemplateContent: 'Draft original template',
+            proposedTemplateContent: 'Draft template',
+          }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ judgedTraceFeedbacks: [{ traceId: 'trace-1' }] }),
+      } as Response;
+    });
+    renderDetails({ evaluating: true }, { ok: false, status: 404 }, fetchMock as typeof fetch);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Improve the Judge/ }));
+    await screen.findByRole('textbox', { name: 'Proposed Judge Template' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Improve the Judge' })).not.toBeInTheDocument()
+    );
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
   });
 
   it('shows a loading message while results are null', () => {

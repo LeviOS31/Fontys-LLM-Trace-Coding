@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Linq;
@@ -51,6 +51,7 @@ public class GetAllProjectsHandler : IRequestHandler<GetAllProjectsQuery, Result
                     ProjectId = p.ProjectId,
                     Name = p.Name,
                     Description = p.Description,
+                    OutputSafetyReviewEnabled = p.OutputSafetyReviewEnabled,
                 })
                 .ToList(),
         };

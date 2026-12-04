@@ -27,6 +27,7 @@ describe('useGenerateAxialCodingResults', () => {
     vi.mocked(generateAxialCodingResults).mockResolvedValue({
       axialCodingResultId: 'result-1',
       axialCodes: [],
+      safetyReview: { status: 'reviewed', flagged: false, concerns: [] },
     });
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     const { result } = renderHook(() => useGenerateAxialCodingResults('project-1', 'version-1'), {
@@ -55,6 +56,7 @@ describe('useGenerateAxialCodingResults', () => {
     vi.mocked(generateAxialCodingResults).mockResolvedValue({
       axialCodingResultId: 'result-1',
       axialCodes: [],
+      safetyReview: { status: 'reviewed', flagged: false, concerns: [] },
     });
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     const { result } = renderHook(() => useGenerateAxialCodingResults('project-1', 'version-1'), {

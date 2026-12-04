@@ -7,4 +7,5 @@ export interface EditProjectDto {
   projectId: string;
   name: string;
   description: string;
+  outputSafetyReviewEnabled: boolean;
 }

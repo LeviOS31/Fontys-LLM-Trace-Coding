@@ -9,10 +9,13 @@ using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Serilog;
+using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Builders;
 using Shared.Interfaces;
+using Shared.Models;
+using Shared.Services;
 using Traces.Contracts.Features.GetTrace;
 using Traces.Contracts.Features.GetVersionOpencode;
 
@@ -94,6 +97,19 @@ public class GenerateAxialCodingResultHandler
         {
             return ErrorCode.NoOpenCodes;
         }
+        var safetyReviewEnabledResult = await _mediator.Send(
+            new GetOutputSafetyReviewEnabledQuery
+            {
+                ProjectId = request.ProjectId,
+                UserId = request.UserId,
+            },
+            cancellationToken
+        );
+        if (safetyReviewEnabledResult.IsError)
+        {
+            return safetyReviewEnabledResult.ErrorCode!.Value;
+        }
+
         // LLM call -> create axial codes
         Result<IEnumerable<AxialCode>> axialCodeGenerationResult;
         if (string.IsNullOrWhiteSpace(request.Feedback) || request.AxialCodes == null || !request.AxialCodes.Any())
@@ -121,6 +137,29 @@ public class GenerateAxialCodingResultHandler
         if (axialCodeGenerationResult.IsError)
         {
             return axialCodeGenerationResult.ErrorCode!;
+        }
+        OutputSafetyReview? safetyReview = null;
+        if (safetyReviewEnabledResult.Value)
+        {
+            var chatClientResult = await GetChatClientAsync(request.UserId, cancellationToken);
+            safetyReview = chatClientResult.IsError
+                ? OutputSafetyReview.Unavailable
+                : await LlmOutputSafetyReviewer.ReviewAsync(
+                    chatClientResult.Value,
+                    JsonSerializer.Serialize(
+                        axialCodeGenerationResult.Value.Select(code => new
+                        {
+                            code.Label,
+                            code.Description,
+                            code.Rationale,
+                            code.JudgeGuidelines,
+                            code.PositiveExampleReasoning,
+                            code.NegativeExampleReasoning,
+                            Justifications = code.OpenCodeJustifications.Select(justification => justification.Justification),
+                        })
+                    ),
+                    cancellationToken
+                );
         }
         // Save axial codes to db as result
         var axialCodingResult = new AxialCodingResult
@@ -177,6 +216,7 @@ public class GenerateAxialCodingResultHandler
                     Justification = j.Justification,
                 }),
             }),
+            SafetyReview = safetyReview,
         };
     }
 

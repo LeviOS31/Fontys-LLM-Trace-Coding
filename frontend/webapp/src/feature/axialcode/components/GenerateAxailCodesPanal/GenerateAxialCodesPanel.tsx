@@ -6,6 +6,7 @@ import { Button, Kbd, Text, Box, Flex, Spinner } from '@radix-ui/themes';
 import { Sparkles } from 'lucide-react';
 import RegenerateFeedbackModal from '../RegenerateFeedbackModal.tsx';
 import { colors } from '../../../../shared/styling/colors.ts';
+import type { OutputSafetyReview } from '../../../../shared/types/outputSafety.ts';
 
 type Props = {
   projectId: string;
@@ -15,6 +16,7 @@ type Props = {
     axialCodingResultId: string;
     axialCodes: AxialCode[];
     feedback: string | null;
+    safetyReview: OutputSafetyReview;
   }) => void;
 };
 
@@ -54,7 +56,12 @@ export function GenerateAxialCodesPanel({
               });
               return;
             }
-            onGenerated?.({ axialCodingResultId, axialCodes: generatedAxialCodes, feedback });
+            onGenerated?.({
+              axialCodingResultId,
+              axialCodes: generatedAxialCodes,
+              feedback,
+              safetyReview: generated.safetyReview,
+            });
           },
           onError: (err) => console.error('Generate failed', err),
         }

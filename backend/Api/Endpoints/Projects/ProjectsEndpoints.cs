@@ -1,4 +1,4 @@
-﻿using Api.Endpoints.Projects.Dtos;
+using Api.Endpoints.Projects.Dtos;
 using Api.Extensions;
 using Mediator;
 using Projects.Features.CreateProject;
@@ -71,6 +71,7 @@ public static class ProjectsEndpoints
                         UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get user id from token
                         Name = dto.Name,
                         Description = dto.Description,
+                        OutputSafetyReviewEnabled = dto.OutputSafetyReviewEnabled,
                     };
                     var result = await mediator.Send(request);
 

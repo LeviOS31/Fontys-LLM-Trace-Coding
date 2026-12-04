@@ -70,6 +70,7 @@ export default function EditProjectModal({
         projectId: project.projectId,
         name: name.trim(),
         description: description.trim(),
+        outputSafetyReviewEnabled: project.outputSafetyReviewEnabled,
       },
       {
         onSuccess: () => {

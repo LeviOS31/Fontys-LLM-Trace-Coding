@@ -18,6 +18,7 @@ const project: Project = {
   userId: 'user-1',
   name: 'Research',
   description: '',
+  outputSafetyReviewEnabled: false,
   assessmentCriteria: [],
   versions: [
     {

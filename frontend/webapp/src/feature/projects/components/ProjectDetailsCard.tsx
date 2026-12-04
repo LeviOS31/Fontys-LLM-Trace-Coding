@@ -1,5 +1,6 @@
-import { Card, Flex, Heading, Skeleton, Text } from '@radix-ui/themes';
+import { Card, Flex, Heading, Skeleton, Switch, Text } from '@radix-ui/themes';
 import { useGetProject } from '../hooks/useGetProject.ts';
+import { useEditProject } from '../hooks/useEditProject.ts';
 
 interface Props {
   readonly projectId: string;
@@ -7,6 +8,7 @@ interface Props {
 
 export default function ProjectDetailsCard({ projectId }: Props) {
   const { data, isLoading } = useGetProject(projectId);
+  const { mutate, isPending, isError } = useEditProject();
 
   return (
     <Card size="2" style={{ width: '100%' }}>
@@ -40,6 +42,45 @@ export default function ProjectDetailsCard({ projectId }: Props) {
           <Text size="3" weight="regular">
             <Skeleton loading={isLoading}>{data?.description ?? 'No description'}</Skeleton>
           </Text>
+        </Flex>
+
+        <Flex
+          direction={{ initial: 'column', sm: 'row' }}
+          align={{ initial: 'start', sm: 'center' }}
+          justify="between"
+          gap="2"
+          mt="4"
+        >
+          <Flex direction="column" gap="1">
+            <Text as="label" size="2" weight="medium" htmlFor="output-safety-review">
+              Run additional safety reviews
+            </Text>
+            <Text size="1" color="gray">
+              {data?.outputSafetyReviewEnabled
+                ? 'On. Axial-code outputs and Judge reasoning get an extra LLM review; this may consume additional credits.'
+                : 'Off by default. No extra review requests are made.'}
+            </Text>
+            {isError && (
+              <Text size="1" color="red" role="alert">
+                Could not save this setting. Please try again.
+              </Text>
+            )}
+          </Flex>
+          <Switch
+            id="output-safety-review"
+            aria-label="Run additional safety reviews"
+            checked={data?.outputSafetyReviewEnabled ?? false}
+            disabled={isLoading || !data || isPending}
+            onCheckedChange={(enabled) => {
+              if (!data) return;
+              mutate({
+                projectId: data.projectId,
+                name: data.name,
+                description: data.description,
+                outputSafetyReviewEnabled: enabled,
+              });
+            }}
+          />
         </Flex>
       </Flex>
     </Card>

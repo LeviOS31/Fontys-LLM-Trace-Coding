@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +39,7 @@ public class CreateProjectHandlerTests
         response.ProjectId.ShouldNotBe(Guid.Empty);
         response.Name.ShouldBe("TestNaam");
         response.Description.ShouldBe("TestDescription");
+        response.OutputSafetyReviewEnabled.ShouldBeFalse();
     }
 
     [Fact]

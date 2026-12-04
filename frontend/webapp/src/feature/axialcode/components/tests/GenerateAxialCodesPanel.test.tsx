@@ -29,12 +29,19 @@ const generatedCode: AxialCode = {
   traceIds: ['trace-2'],
 };
 
+const safetyReview = {
+  status: 'reviewed' as const,
+  flagged: false,
+  concerns: [],
+};
+
 function mockHooks(pending = false, axialCodes: AxialCode[] = [generatedCode]) {
   mutate.mockReset();
   mutate.mockImplementation((_payload, callbacks) => {
     callbacks?.onSuccess?.({
       axialCodingResultId: 'result-1',
       axialCodes,
+      safetyReview,
     });
   });
   useGenerate.mockReturnValue({ mutate, isPending: pending });
@@ -68,6 +75,7 @@ describe('GenerateAxialCodesPanel', () => {
       axialCodingResultId: 'result-1',
       axialCodes: [generatedCode],
       feedback: null,
+      safetyReview,
     });
   });
 
@@ -97,6 +105,7 @@ describe('GenerateAxialCodesPanel', () => {
       axialCodingResultId: 'result-1',
       axialCodes: [generatedCode],
       feedback: 'Keep the categories distinct',
+      safetyReview,
     });
   });
 

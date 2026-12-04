@@ -25,6 +25,8 @@ import buildComparisonColors from '../../shared/util/buildComparisonColors.ts';
 import ChangesSection from './components/ChangesSection/ChangesSection.tsx';
 import NegativeExampleModal from './components/NegativeExampleModal.tsx';
 import { AxialCodeExamplesProvider } from './components/AxialCodeExamplesContext.ts';
+import OutputSafetyNotice from '../../components/OutputSafetyNotice.tsx';
+import type { OutputSafetyReview } from '../../shared/types/outputSafety.ts';
 import './AxialCodePage.module.css';
 
 function formatDate(iso: string): string {
@@ -86,6 +88,7 @@ export default function AxialCodePage() {
   const [snapshotAGeneratedAt, setSnapshotAGeneratedAt] = useState<string>('');
   const [snapshotBGeneratedAt, setSnapshotBGeneratedAt] = useState<string>('');
   const [lastFeedback, setLastFeedback] = useState<string | null>(null);
+  const [safetyReview, setSafetyReview] = useState<OutputSafetyReview | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [editing, setEditing] = useState<ExampleEditorTarget | null>(null);
   const [exampleError, setExampleError] = useState<string | null>(null);
@@ -161,12 +164,22 @@ export default function AxialCodePage() {
     axialCodingResultId,
     axialCodes,
     feedback,
+    safetyReview: generatedSafetyReview,
   }: {
     axialCodingResultId: string;
     axialCodes: ApiAxialCode[];
     feedback?: string | null;
+    safetyReview?: OutputSafetyReview;
   }) => {
     setReviewError(null);
+    setSafetyReview(
+      generatedSafetyReview ?? {
+        status: 'unavailable',
+        flagged: false,
+        concerns: [],
+        message: 'Safety review status was not returned. Review generated content manually.',
+      }
+    );
     const generatedAt = formatDate(new Date().toISOString());
 
     // First generation: save right away. Examples are added later, per code.
@@ -207,6 +220,7 @@ export default function AxialCodePage() {
           setDraftAxialCodingResultId(null);
           setSnapshotBGeneratedAt('');
           setLastFeedback(null);
+          setSafetyReview(null);
           setReviewError(null);
         },
         onError: (error) => setReviewError(error.message),
@@ -219,6 +233,7 @@ export default function AxialCodePage() {
     setDraftAxialCodingResultId(null);
     setSnapshotBGeneratedAt('');
     setLastFeedback(null);
+    setSafetyReview(null);
     setReviewError(null);
   };
 
@@ -303,6 +318,7 @@ export default function AxialCodePage() {
             {reviewError}
           </Text>
         )}
+        {safetyReview && <OutputSafetyNotice review={safetyReview} />}
 
         {!showComparison && (
           <GenerateAxialCodesPanel

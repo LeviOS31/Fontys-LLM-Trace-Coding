@@ -33,6 +33,7 @@ function createProject(): Project {
     userId: 'user-1',
     name: 'Research',
     description: '',
+    outputSafetyReviewEnabled: false,
     versions: [firstVersion, secondVersion],
     assessmentCriteria: [],
   };

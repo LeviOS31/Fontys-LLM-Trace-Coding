@@ -21,6 +21,7 @@ const project: Project = {
   userId: 'user-1',
   name: 'Study',
   description: 'Description',
+  outputSafetyReviewEnabled: false,
   versions: [],
   assessmentCriteria: [],
 };
@@ -65,6 +66,7 @@ describe('Project mutation hooks', () => {
         projectId: 'project-1',
         name: 'Updated study',
         description: 'Description',
+        outputSafetyReviewEnabled: false,
       });
     });
 
@@ -72,6 +74,7 @@ describe('Project mutation hooks', () => {
       projectId: 'project-1',
       name: 'Updated study',
       description: 'Description',
+      outputSafetyReviewEnabled: false,
     });
     expect(client.getQueryData<Projects>(QUERY_KEYS.projects.all)?.projects[0]).toEqual(updated);
     expect(client.getQueryData(QUERY_KEYS.projects.detail('project-1'))).toEqual(updated);

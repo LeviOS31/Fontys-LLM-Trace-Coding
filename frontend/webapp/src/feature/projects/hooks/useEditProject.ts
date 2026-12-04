@@ -16,14 +16,15 @@ export function useEditProject() {
         return {
           ...old,
           projects: old.projects.map((p) =>
-            p.projectId === updatedProject.projectId ? updatedProject : p
+            p.projectId === updatedProject.projectId ? { ...p, ...updatedProject } : p
           ),
         };
       });
 
       queryClient.setQueryData(
         QUERY_KEYS.projects.detail(updatedProject.projectId),
-        updatedProject
+        (old: Projects['projects'][number] | undefined) =>
+          old ? { ...old, ...updatedProject } : updatedProject
       );
     },
     onError: (error) => {

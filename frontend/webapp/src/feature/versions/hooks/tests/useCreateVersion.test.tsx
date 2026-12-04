@@ -20,6 +20,7 @@ describe('useCreateVersion', () => {
       userId: 'user-1',
       name: 'Research',
       description: '',
+      outputSafetyReviewEnabled: false,
       versions: [],
       assessmentCriteria: [],
     };

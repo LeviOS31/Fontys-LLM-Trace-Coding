@@ -8,6 +8,7 @@ using Microsoft.Extensions.AI;
 using MockQueryable.NSubstitute;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Interfaces;
@@ -19,12 +20,21 @@ namespace AxialCodes.Tests.Features.GenerateAxialCodingResult;
 
 public class GenerateAxialCodingResultHandlerTests
 {
+    private static IMediator CreateMediator(bool safetyReviewEnabled = true)
+    {
+        var mediator = Substitute.For<IMediator>();
+        mediator
+            .Send(Arg.Any<GetOutputSafetyReviewEnabledQuery>(), Arg.Any<CancellationToken>())
+            .Returns(safetyReviewEnabled);
+        return mediator;
+    }
+
     [Fact]
     public async Task WhenGetOpenCodesReturnsError_ReturnErrorCode()
     {
         // Arrange
         var mockContext = Substitute.For<AxialCodeDbContext>(new DbContextOptionsBuilder<AxialCodeDbContext>().Options);
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
 
         mediator.Send(Arg.Any<GetVersionOpencodeQuery>(), Arg.Any<CancellationToken>()).Returns(ErrorCode.NoPermission);
@@ -54,7 +64,7 @@ public class GenerateAxialCodingResultHandlerTests
     {
         // Arrange
         var mockContext = Substitute.For<AxialCodeDbContext>(new DbContextOptionsBuilder<AxialCodeDbContext>().Options);
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
 
         mediator
@@ -86,7 +96,7 @@ public class GenerateAxialCodingResultHandlerTests
     {
         // Arrange
         var mockContext = Substitute.For<AxialCodeDbContext>(new DbContextOptionsBuilder<AxialCodeDbContext>().Options);
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
 
         mediator
@@ -137,7 +147,7 @@ public class GenerateAxialCodingResultHandlerTests
     {
         // Arrange
         var mockContext = Substitute.For<AxialCodeDbContext>(new DbContextOptionsBuilder<AxialCodeDbContext>().Options);
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
 
@@ -210,7 +220,7 @@ public class GenerateAxialCodingResultHandlerTests
     {
         // Arrange
         var mockContext = Substitute.For<AxialCodeDbContext>(new DbContextOptionsBuilder<AxialCodeDbContext>().Options);
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
 
@@ -283,7 +293,7 @@ public class GenerateAxialCodingResultHandlerTests
     {
         // Arrange
         var mockContext = Substitute.For<AxialCodeDbContext>(new DbContextOptionsBuilder<AxialCodeDbContext>().Options);
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
 
@@ -367,7 +377,7 @@ public class GenerateAxialCodingResultHandlerTests
         mockContext.AxialCodingResults.Returns(mockSet);
         mockContext.SaveChangesAsync(Arg.Any<CancellationToken>()).Throws(new DbUpdateException());
 
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
 
@@ -457,7 +467,7 @@ public class GenerateAxialCodingResultHandlerTests
         mockContext.AxialCodingResults.Returns(mockSet);
         mockContext.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(0);
 
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
 
@@ -539,7 +549,7 @@ public class GenerateAxialCodingResultHandlerTests
     }
 
     [Fact]
-    public async Task WhenRequestIsValid_ReturnsAxialCodingResult()
+    public async Task WhenSafetyReviewIsDisabled_SkipsAdditionalReviewCall()
     {
         // Arrange
         var mockSet = new List<AxialCodingResult>().BuildMockDbSet();
@@ -547,7 +557,7 @@ public class GenerateAxialCodingResultHandlerTests
         mockContext.AxialCodingResults.Returns(mockSet);
         mockContext.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(1);
 
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator(safetyReviewEnabled: false);
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
 
@@ -647,6 +657,11 @@ public class GenerateAxialCodingResultHandlerTests
         );
         Assert.DoesNotContain(result.Value.AxialCodes!, code => code.Label == "Unsupported");
         await mockContext.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await chatClient.Received(2).GetResponseAsync(
+            Arg.Any<IEnumerable<ChatMessage>>(),
+            Arg.Any<ChatOptions>(),
+            Arg.Any<CancellationToken>()
+        );
     }
 
     [Fact]
@@ -660,7 +675,7 @@ public class GenerateAxialCodingResultHandlerTests
         mockContext.AxialCodingResults.Returns(mockSet);
         mockContext.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(1);
 
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
         mediator
@@ -767,7 +782,7 @@ public class GenerateAxialCodingResultHandlerTests
     [Fact]
     public async Task GenerateNegativeExample_UsesOneLlmCallAndReturnsTheDraft()
     {
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
         mediator
@@ -966,7 +981,7 @@ public class GenerateAxialCodingResultHandlerTests
         mockContext.AxialCodingResults.Returns(mockSet);
         mockContext.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(1);
 
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
 
@@ -1021,7 +1036,7 @@ public class GenerateAxialCodingResultHandlerTests
         mockContext.AxialCodingResults.Returns(mockSet);
         mockContext.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(1);
 
-        var mediator = Substitute.For<IMediator>();
+        var mediator = CreateMediator();
         var chatClientBuilder = Substitute.For<IChatClientBuilder>();
         var chatClient = Substitute.For<IChatClient>();
 

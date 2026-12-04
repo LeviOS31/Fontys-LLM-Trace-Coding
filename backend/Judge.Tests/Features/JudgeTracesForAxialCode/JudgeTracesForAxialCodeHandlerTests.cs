@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Interfaces;
@@ -85,10 +86,14 @@ public class JudgeTracesForAxialCodeHandlerTests
     private static IMediator CreateMediator(
         Result<InternalGetJudgeTemplatesResponse>? template = null,
         Result<InternalGetTraceTranscriptsResponse>? transcripts = null,
-        Result<GetLlmConfigResponse>? llmConfig = null
+        Result<GetLlmConfigResponse>? llmConfig = null,
+        bool safetyReviewEnabled = true
     )
     {
         var mediator = Substitute.For<IMediator>();
+        mediator
+            .Send(Arg.Any<GetOutputSafetyReviewEnabledQuery>(), Arg.Any<CancellationToken>())
+            .Returns(safetyReviewEnabled);
 
         mediator
             .Send(Arg.Any<InternalGetJudgeTemplatesRequest>(), Arg.Any<CancellationToken>())
@@ -262,6 +267,28 @@ public class JudgeTracesForAxialCodeHandlerTests
         item.Verdict.ShouldBe("True");
         item.SafetyReview!.Status.ShouldBe("unavailable");
         item.SafetyReview.Message.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task WhenSafetyReviewIsDisabled_DoesNotMakeTheAdditionalLlmRequest()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(
+            context,
+            CreateMediator(safetyReviewEnabled: false),
+            builder
+        );
+
+        var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value!.Results.Single().First().SafetyReview.ShouldBeNull();
+        await client.Received(1).GetResponseAsync(
+            Arg.Any<IEnumerable<ChatMessage>>(),
+            Arg.Any<ChatOptions?>(),
+            Arg.Any<CancellationToken>()
+        );
     }
 
     [Fact]

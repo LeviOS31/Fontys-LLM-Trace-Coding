@@ -3,6 +3,7 @@ using Judge.Data.Models;
 using JudgeTemplates.Contracts.Features.InternalGetJudgeTemplates;
 using Mediator;
 using Microsoft.Extensions.AI;
+using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
 using RawLLMOutputs.Contracts.Features.GetRawLLMOutput;
 using RawLLMOutputs.Contracts.Features.GetRawLLMOutputs;
 using Serilog;
@@ -117,6 +118,19 @@ public class JudgeTracesForAxialCodeHandler
             return ErrorCode.EntityNotFound;
         }
 
+        var safetyReviewEnabledResult = await _mediator.Send(
+            new GetOutputSafetyReviewEnabledQuery
+            {
+                ProjectId = request.ProjectId,
+                UserId = request.UserId,
+            },
+            cancellationToken
+        );
+        if (safetyReviewEnabledResult.IsError)
+        {
+            return safetyReviewEnabledResult.ErrorCode!.Value;
+        }
+
         // 4. Judge each trace
         var resultsformatted = new List<List<TraceJudgeResultViewModel>>();
         foreach (var judge in templateResult.Value.JudgeTemplates)
@@ -128,6 +142,7 @@ public class JudgeTracesForAxialCodeHandler
                     request.UserId,
                     judge.Content,
                     trace.Transcript,
+                    safetyReviewEnabledResult.Value,
                     cancellationToken
                 );
                 results.Add(
@@ -152,6 +167,7 @@ public class JudgeTracesForAxialCodeHandler
                     request.UserId,
                     judge.Content,
                     rawdata.Output,
+                    safetyReviewEnabledResult.Value,
                     cancellationToken
                 );
 
@@ -293,6 +309,7 @@ public class JudgeTracesForAxialCodeHandler
         Guid userId,
         string judgeInstructions,
         string traceContent,
+        bool safetyReviewEnabled,
         CancellationToken cancellationToken
     )
     {
@@ -328,11 +345,13 @@ public class JudgeTracesForAxialCodeHandler
         try
         {
             var verdict = ParseJudgeResponse(responseText);
-            var safetyReview = await LlmOutputSafetyReviewer.ReviewAsync(
-                chatClientResult.Value,
-                verdict.Reasoning,
-                cancellationToken
-            );
+            var safetyReview = safetyReviewEnabled
+                ? await LlmOutputSafetyReviewer.ReviewAsync(
+                    chatClientResult.Value,
+                    verdict.Reasoning,
+                    cancellationToken
+                )
+                : null;
             return verdict with { SafetyReview = safetyReview };
         }
         catch (JsonException ex)

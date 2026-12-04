@@ -22,6 +22,7 @@ describe('useUpdateAssessmentCriterion', () => {
       userId: 'user-1',
       name: 'Example',
       description: '',
+      outputSafetyReviewEnabled: false,
       versions: [],
       assessmentCriteria: [
         { criterionId: 'criterion-1', criterion: 'Old wording' },

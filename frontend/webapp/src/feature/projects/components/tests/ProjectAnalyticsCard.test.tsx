@@ -34,6 +34,7 @@ const project: Project = {
   userId: 'user-1',
   name: 'Study',
   description: '',
+  outputSafetyReviewEnabled: false,
   assessmentCriteria: [],
   versions: [
     { versionId: 'version-1', projectId: 'project-1', name: 'First', description: 'Earlier' },

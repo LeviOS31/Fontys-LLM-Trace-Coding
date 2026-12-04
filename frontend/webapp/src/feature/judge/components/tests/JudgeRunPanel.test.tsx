@@ -69,13 +69,13 @@ describe('RunJudgePanel', () => {
 
   it('runs the judge when the form is submitted and running is allowed', () => {
     const { onRun } = renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'Run judge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test judge' }));
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 
-  it('disables the run button and ignores submits when running is not allowed', () => {
+  it('disables the test button and ignores submits when running is not allowed', () => {
     const { onRun, container } = renderPanel({ canRun: false });
-    expect(screen.getByRole('button', { name: 'Run judge' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Test judge' })).toBeDisabled();
     fireEvent.submit(container.querySelector('form')!);
     expect(onRun).not.toHaveBeenCalled();
   });
@@ -83,7 +83,7 @@ describe('RunJudgePanel', () => {
   it('shows the running label while loading', () => {
     renderPanel({ loading: true, canRun: false });
     expect(screen.getByRole('button', { name: 'Running judge' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Run judge' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Test judge' })).not.toBeInTheDocument();
   });
 
   it('does not render an error callout without an error', () => {

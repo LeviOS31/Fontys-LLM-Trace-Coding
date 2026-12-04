@@ -26,11 +26,11 @@ export default function TemplatePreviewList({ templates, onEdit }: Props) {
             }}
           >
             <Flex align="center" justify="between" gap="3">
-              <Button variant="ghost" color="gray" size="2" onClick={() => setOpenId(open ? null : t.id)}>
+              <Button type="button" variant="ghost" color="gray" size="2" onClick={() => setOpenId(open ? null : t.id)}>
                 {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 {t.name}
               </Button>
-              <Button variant="ghost" size="2" onClick={() => onEdit(t.id)}>
+              <Button type="button" variant="ghost" size="2" onClick={() => onEdit(t.id)}>
                 <Pencil size={14} />
                 Edit
               </Button>

@@ -10,6 +10,11 @@ using Judge.Features.GetAllJudgeCollectionsByVersion;
 using Judge.Features.DeleteJudgeCollection;
 using Judge.Features.UpdateJudgeCollection;
 using Judge.Features.UpdateJudgeRunFeedback;
+using Judge.Features.SetJudgedTraceFeedback;
+using Judge.Features.GetJudgedTraceFeedback;
+using Judge.Features.GetJudgedTraceFeedbacksforRun;
+using Judge.Features.EditJudgedTraceFeedback;
+using Judge.Features.ImproveJudgeTemplateFromFeedback;
 
 namespace Api.Endpoints.Judge;
 
@@ -207,6 +212,126 @@ public static class JudgeEndpoints
             }
             )
             .WithTags("Judge");
+
+        app.MapPost(
+            "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judgecollection/{judgeCollectionId:guid}/judge-runs/{judgeRunId:guid}/feedback",
+            async (Guid projectId, Guid projectVersionId, Guid judgeCollectionId, Guid judgeRunId, SetJudgedTraceFeedbackDto dto, IMediator mediator) =>
+            {
+                var result = await mediator.Send(
+                    new SetJudgedTraceFeedbackRequest
+                    {
+                        UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"),
+                        ProjectId = projectId,
+                        ProjectVersionId = projectVersionId,
+                        JudgeRunId = judgeRunId,
+                        JudgeTemplateId = dto.JudgeTemplateId,
+                        TraceId = dto.TraceId,
+                        VerdictFeedback = dto.VerdictFeedback,
+                        ReasoningFeedback = dto.ReasoningFeedback,
+                        ReasoningFeedbackText = dto.ReasoningFeedbackText
+                    }
+                );
+                return result.ToHttpResult();
+            }
+            )
+            .WithTags("Judge");
+        
+        app.MapGet(
+            "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judgecollection/{judgeCollectionId:guid}/judge-runs/{judgeRunId:guid}/feedback/{feedbackId:guid}",
+            async (Guid projectId, Guid projectVersionId, Guid judgeCollectionId, Guid judgeRunId, Guid feedbackId, IMediator mediator) =>
+            {
+                var result = await mediator.Send(
+                    new GetJudgedTraceFeedbackRequest
+                    {
+                        JudgeRunId = judgeRunId,
+                        FeedbackId = feedbackId
+                    }
+                );
+                return result.ToHttpResult();
+            }
+            )
+            .WithTags("Judge");
+        app.MapGet(
+            "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judgecollection/{judgeCollectionId:guid}/judge-runs/{judgeRunId:guid}/trace/{traceId:guid}/feedback",
+            async (Guid projectId, Guid projectVersionId, Guid judgeCollectionId, Guid judgeRunId, Guid traceId, IMediator mediator) =>
+            {
+                var result = await mediator.Send(
+                    new GetJudgedTraceFeedbackRequest
+                    {
+                        JudgeRunId = judgeRunId,
+                        TraceId = traceId
+                    }
+                );
+                return result.ToHttpResult();
+            }
+            )
+            .WithTags("Judge");
+
+        app.MapGet(
+            "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judgecollection/{judgeCollectionId:guid}/judge-runs/{judgeRunId:guid}/feedback",
+            async (Guid projectId, Guid projectVersionId, Guid judgeCollectionId, Guid judgeRunId, IMediator mediator) =>
+            {
+                var result = await mediator.Send(
+                    new GetJudgedTraceFeedbacksforRunRequest
+                    {
+                        RunId = judgeRunId,
+                        ProjectId = projectId,
+                        VersionId = projectVersionId,
+                    }
+                );
+                return result.ToHttpResult();
+            }
+            )
+            .WithTags("Judge");
+
+        app.MapPut(
+            "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judgecollection/{judgeCollectionId:guid}/judge-runs/{judgeRunId:guid}/trace/{traceId:guid}/feedback/{feedbackId:guid}",
+            async (Guid projectId, Guid projectVersionId, Guid judgeCollectionId, Guid judgeRunId, Guid traceId, Guid feedbackId, EditJudgedTraceFeedbackDto dto, IMediator mediator) =>
+            {
+                var result = await mediator.Send(
+                    new EditJudgedTraceFeedbackRequest
+                    {
+                        JudgedTraceFeedbackId = feedbackId,
+                        TraceId = traceId,
+                        JudgeRunId = judgeRunId,
+                        VerdictFeedback = dto.VerdictFeedback,
+                        ReasoningFeedback = dto.ReasoningFeedback,
+                        ReasoningFeedbackText = dto.ReasoningFeedbackText
+                    }
+                );
+                return result.ToHttpResult();
+            }
+            )
+            .WithTags("Judge");
+
+        app.MapPost(
+            "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judgecollection/{judgeCollectionId:guid}/judge-runs/{judgeRunId:guid}/improve-template",
+            async (
+                Guid projectId,
+                Guid projectVersionId,
+                Guid judgeCollectionId,
+                Guid judgeRunId,
+                ImproveJudgeTemplateDto dto,
+                IMediator mediator,
+                CancellationToken cancellationToken
+            ) =>
+            {
+                var result = await mediator.Send(
+                    new ImproveJudgeTemplateFromFeedbackRequest
+                    {
+                        UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get user id from token
+                        ProjectId = projectId,
+                        ProjectVersionId = projectVersionId,
+                        JudgeCollectionId = judgeCollectionId,
+                        JudgeRunId = judgeRunId,
+                        JudgeTemplateId = dto.JudgeTemplateId,
+                    },
+                    cancellationToken
+                );
+                return result.ToHttpResult();
+            }
+        )
+        .WithTags("Judge");
     }
 }
    

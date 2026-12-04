@@ -6,43 +6,48 @@ import OutputSafetyNotice from '../../../components/OutputSafetyNotice';
 export default function ResultCard({
   result,
   onOpen,
+  isEvaluated = false,
 }: {
   readonly result: JudgeResult;
   readonly onOpen: () => void;
+  readonly isEvaluated?: boolean;
 }) {
   return (
-    <Flex direction="column" gap="2">
-      <Card asChild>
-        <button
-          type="button"
-          aria-label={`View LLM content for trace ${result.traceId}`}
-          onClick={onOpen}
-          style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-        >
-          <Flex direction="column" gap="3">
-            <Flex align="start" justify="between" gap="3" wrap="wrap">
-              <Box>
-                <Text as="p" size="1" color="gray">
-                  {result.judgingTrace ? 'Trace' : 'Raw LLM output'}
-                </Text>
-                <p
-                  style={{
-                    backgroundColor: result.judgingTrace ? 'var(--green-3)' : 'var(--blue-3)',
-                    color: result.judgingTrace ? 'var(--green-11)' : 'var(--blue-11)',
-                    fontSize: '0.75em',
-                    padding: '0',
-                    margin: '0',
-                  }}
-                >{result.traceId}</p>
-              </Box>
-              <Flex gap="2">
-                <Badge color={isTrue(result) ? 'green' : 'red'} variant="soft" size="2">
-                  Verdict: {result.verdict ?? '–'}
+    <Card asChild>
+      <button
+        type="button"
+        aria-label={`View LLM content for trace ${result.traceId}`}
+        onClick={onOpen}
+        style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+      >
+        <Flex direction="column" gap="3">
+          <Flex align="start" justify="between" gap="3" wrap="wrap">
+            <Box>
+              <Text as="p" size="1" color="gray">
+                {result.judgingTrace ? 'Trace' : 'Raw LLM output'}
+              </Text>
+              <p
+                style={{
+                  backgroundColor: result.judgingTrace ? 'var(--green-3)' : 'var(--blue-3)',
+                  color: result.judgingTrace ? 'var(--green-11)' : 'var(--blue-11)',
+                  fontSize: '0.75em',
+                  padding: '0',
+                  margin: '0',
+                }}
+              >{result.traceId}</p>
+            </Box>
+            <Flex gap="2">
+              {isEvaluated && (
+                <Badge color="blue" variant="soft" size="2">
+                  Evaluated
                 </Badge>
-                <Badge color={isOk(result) ? 'green' : 'red'} variant="soft" size="2">
-                  {result.status}
-                </Badge>
-              </Flex>
+              )}
+              <Badge color={isTrue(result) ? 'green' : 'red'} variant="soft" size="2">
+                Verdict: {result.verdict ?? '–'}
+              </Badge>
+              <Badge color={isOk(result) ? 'green' : 'red'} variant="soft" size="2">
+                {result.status}
+              </Badge>
             </Flex>
 
             {result.reasoning && (

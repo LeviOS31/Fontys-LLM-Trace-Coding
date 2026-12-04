@@ -30,6 +30,7 @@ public class JudgeTracesForAxialCodeHandlerTests
     private const string TemplateContent = "Template instructions";
     private const string TrueResponse = """{"reasoning": "The trace shows it.", "result": true}""";
     private const string FalseResponse = """{"reasoning": "Not present.", "result": false}""";
+    private const string NoSafetyConcernsResponse = """{"flagged":false,"concerns":[]}""";
 
     private static DbContextOptions<JudgeDbContext> CreateOptions() =>
         new DbContextOptionsBuilder<JudgeDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
@@ -129,6 +130,13 @@ public class JudgeTracesForAxialCodeHandlerTests
 
     private static (IChatClientBuilder Builder, IChatClient Client) CreateChatClient(params string[] responses)
     {
+        return CreateChatClientWithResponses(
+            responses.SelectMany(response => new[] { response, NoSafetyConcernsResponse }).ToArray()
+        );
+    }
+
+    private static (IChatClientBuilder Builder, IChatClient Client) CreateChatClientWithResponses(params string[] responses)
+    {
         var client = Substitute.For<IChatClient>();
         var queue = new Queue<string>(responses);
         client
@@ -137,7 +145,10 @@ public class JudgeTracesForAxialCodeHandlerTests
                 Arg.Any<ChatOptions?>(),
                 Arg.Any<CancellationToken>()
             )
-            .Returns(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, queue.Dequeue())));
+            .Returns(_ => new ChatResponse(new ChatMessage(
+                ChatRole.Assistant,
+                queue.Count == 0 ? NoSafetyConcernsResponse : queue.Dequeue()
+            )));
 
         return (CreateBuilder(client), client);
     }
@@ -216,6 +227,41 @@ public class JudgeTracesForAxialCodeHandlerTests
         item.Status.ShouldBe("Success");
         item.Verdict.ShouldBe("False");
         item.Reasoning.ShouldBe("Not present.");
+    }
+
+    [Fact]
+    public async Task WhenSafetyReviewFindsConcern_ReturnsConcernWithJudgeResult()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClientWithResponses(
+            TrueResponse,
+            """{"flagged":true,"concerns":["The reasoning uses a demeaning stereotype."]}"""
+        );
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        var item = result.Value!.Results.Single().First();
+        item.Status.ShouldBe("Success");
+        item.SafetyReview!.Status.ShouldBe("reviewed");
+        item.SafetyReview.Flagged.ShouldBeTrue();
+        item.SafetyReview.Concerns.ShouldContain("The reasoning uses a demeaning stereotype.");
+    }
+
+    [Fact]
+    public async Task WhenSafetyReviewCannotBeParsed_KeepsJudgeResultAndMarksReviewUnavailable()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClientWithResponses(TrueResponse, "not JSON");
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder);
+
+        var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        var item = result.Value!.Results.Single().First();
+        item.Status.ShouldBe("Success");
+        item.Verdict.ShouldBe("True");
+        item.SafetyReview!.Status.ShouldBe("unavailable");
+        item.SafetyReview.Message.ShouldNotBeNullOrWhiteSpace();
     }
 
     [Fact]

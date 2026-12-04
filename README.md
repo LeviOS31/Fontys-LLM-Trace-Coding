@@ -20,6 +20,8 @@ The platform supports a qualitative-research workflow over LLM traces:
 
 A local LLM (via **Ollama**) powers the AI-assisted generation steps. The design is explicitly **human-in-the-loop** ([ADR-017](docs/ADR/ADR-017-human-in-the-loop-design-principle.md)) and **local-first** ([ADR-022](docs/ADR/ADR-022-local-first-deployment.md)).
 
+Generated axial-code results (including feedback-guided regeneration) and Judge reasoning receive an advisory LLM-based safety review. Potential concerns are surfaced for human review; a clean result is not a guarantee of safety. The check uses an additional call to the configured model and does not silently rewrite or block generated content.
+
 ### High-level architecture
 
 ```

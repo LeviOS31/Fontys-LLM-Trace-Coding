@@ -13,6 +13,8 @@ using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Builders;
 using Shared.Interfaces;
+using Shared.Models;
+using Shared.Services;
 using Traces.Contracts.Features.GetTrace;
 using Traces.Contracts.Features.GetVersionOpencode;
 
@@ -122,6 +124,25 @@ public class GenerateAxialCodingResultHandler
         {
             return axialCodeGenerationResult.ErrorCode!;
         }
+        var chatClientResult = await GetChatClientAsync(request.UserId, cancellationToken);
+        var safetyReview = chatClientResult.IsError
+            ? OutputSafetyReview.Unavailable
+            : await LlmOutputSafetyReviewer.ReviewAsync(
+                chatClientResult.Value,
+                JsonSerializer.Serialize(
+                    axialCodeGenerationResult.Value.Select(code => new
+                    {
+                        code.Label,
+                        code.Description,
+                        code.Rationale,
+                        code.JudgeGuidelines,
+                        code.PositiveExampleReasoning,
+                        code.NegativeExampleReasoning,
+                        Justifications = code.OpenCodeJustifications.Select(justification => justification.Justification),
+                    })
+                ),
+                cancellationToken
+            );
         // Save axial codes to db as result
         var axialCodingResult = new AxialCodingResult
         {
@@ -177,6 +198,7 @@ public class GenerateAxialCodingResultHandler
                     Justification = j.Justification,
                 }),
             }),
+            SafetyReview = safetyReview,
         };
     }
 

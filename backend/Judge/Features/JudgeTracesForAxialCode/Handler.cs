@@ -9,6 +9,8 @@ using Serilog;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Interfaces;
+using Shared.Models;
+using Shared.Services;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Traces.Contracts.Features.InternalGetTraceTranscripts;
@@ -137,7 +139,8 @@ public class JudgeTracesForAxialCodeHandler
                         Verdict = result.IsError ? null : (result.Value.Result ? "True" : "False"),
                         Reasoning = result.IsError ? null : result.Value.Reasoning,
                         Error = result.IsError ? result.ErrorCode!.Value.ToString() : null,
-                        JudgingTrace = true
+                        JudgingTrace = true,
+                        SafetyReview = result.IsError ? null : result.Value.SafetyReview,
                     }
                 );
             }
@@ -161,7 +164,8 @@ public class JudgeTracesForAxialCodeHandler
                         Verdict = result.IsError ? null : (result.Value.Result ? "True" : "False"),
                         Reasoning = result.IsError ? null : result.Value.Reasoning,
                         Error = result.IsError ? result.ErrorCode!.Value.ToString() : null,
-                        JudgingTrace = false
+                        JudgingTrace = false,
+                        SafetyReview = result.IsError ? null : result.Value.SafetyReview,
                     }
                 );
             }
@@ -226,6 +230,7 @@ public class JudgeTracesForAxialCodeHandler
     {
         public required bool Result { get; init; }
         public required string Reasoning { get; init; }
+        public OutputSafetyReview? SafetyReview { get; init; }
     }
 
     private sealed record JudgeResultJson
@@ -322,7 +327,13 @@ public class JudgeTracesForAxialCodeHandler
 
         try
         {
-            return ParseJudgeResponse(responseText);
+            var verdict = ParseJudgeResponse(responseText);
+            var safetyReview = await LlmOutputSafetyReviewer.ReviewAsync(
+                chatClientResult.Value,
+                verdict.Reasoning,
+                cancellationToken
+            );
+            return verdict with { SafetyReview = safetyReview };
         }
         catch (JsonException ex)
         {

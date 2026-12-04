@@ -756,7 +756,7 @@ public class GenerateAxialCodingResultHandlerTests
         Assert.Null(axialCode.PositiveExampleReasoning);
         Assert.Null(axialCode.NegativeExampleTrace);
         Assert.Null(axialCode.NegativeExampleReasoning);
-        await chatClient.Received(2).GetResponseAsync(
+        await chatClient.Received(3).GetResponseAsync(
             Arg.Any<IEnumerable<ChatMessage>>(),
             Arg.Any<ChatOptions>(),
             Arg.Any<CancellationToken>()

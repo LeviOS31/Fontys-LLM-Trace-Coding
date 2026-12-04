@@ -129,6 +129,8 @@ public class JudgeTracesForAxialCodeHandler
         if (safetyReviewEnabledResult.IsError)
         {
             return safetyReviewEnabledResult.ErrorCode!.Value;
+        }
+
         var inputProblems = JudgeRunValidator.CheckInputs(
             request.JudgeTemplateIds, //.Append(Guid.NewGuid()) to test the validator
             templateResult.Value.JudgeTemplates.Select(t => t.JudgeTemplateId),

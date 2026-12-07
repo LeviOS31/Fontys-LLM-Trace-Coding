@@ -22,27 +22,29 @@ A local LLM (via **Ollama**) powers the AI-assisted generation steps. The design
 
 ### High-level architecture
 
-```
-┌────────────────────┐      HTTPS/REST       ┌──────────────────────────┐
-│   Frontend (SPA)   │ ───────────────────▶  │  Backend API (.NET 10)   │
-│  React 19 + Vite   │   VITE_API_URL        │  Modular monolith / CQRS │
-│  Radix UI + RQuery │ ◀───────────────────  │  Minimal APIs + Mediator │
-└────────────────────┘      JSON             └────────────┬─────────────┘
-                                                          │ EF Core (Npgsql)
-                                            ┌─────────────┴─────────────┐
-                                            │      PostgreSQL 18         │
-                                            │ (one DbContext per module  │
-                                            │  — see ADR-004)            │
-                                            └────────────────────────────┘
-                                            ▲
-              ┌─────────────────────────────┘
-              │ Microsoft.Extensions.AI + OllamaSharp
-   ┌──────────┴──────────┐
-   │  Ollama (external)  │  default model: gpt-oss:120b-cloud
-   └─────────────────────┘
+```mermaid
+flowchart LR
+    Browser["User's browser"]
+
+    subgraph Compose["Docker Compose"]
+        Frontend["Frontend container<br/>React 19 + Vite SPA<br/>nginx :8080 (host :3000)"]
+        Backend["Backend container<br/>ASP.NET Core .NET 10 API :8080<br/>modular monolith / CQRS"]
+        Migrator["MigrationRunner container<br/>applies each module's EF Core migrations<br/>then exits"]
+        Database[("PostgreSQL 18<br/>persistent volume")]
+    end
+
+    LLM["LLM provider outside Compose<br/>Ollama by default<br/>OpenRouter / Gemini configurable"]
+
+    Browser -->|"Loads SPA (HTTP)"| Frontend
+    Browser <-->|"REST / JSON request + response<br/>VITE_API_URL (default :8080)"| Backend
+    Backend -->|"EF Core / Npgsql<br/>read and write application data"| Database
+    Migrator -->|"EF Core MigrateAsync<br/>creates / updates module schemas"| Database
+    Backend -->|"Microsoft.Extensions.AI<br/>OllamaSharp or OpenAI-compatible client"| LLM
 ```
 
 The backend is a **modular monolith** ([ADR-001](docs/ADR/ADR-001-modular-monolith-architecture.md)): each domain is an isolated .NET project with its own `DbContext` and migrations, communicating through `*.Contracts` projects rather than direct references ([ADR-005](docs/ADR/ADR-005-contracts-pattern-inter-module-communication.md)). A separate **MigrationRunner** console app applies all module migrations on startup. Everything is orchestrated with Docker Compose ([ADR-014](docs/ADR/ADR-014-docker-docker-compose.md)).
+
+The browser loads the frontend from nginx, then calls the backend API directly using the build-time `VITE_API_URL`. The API handles application requests and LLM calls; the one-shot MigrationRunner independently updates the shared PostgreSQL database before exiting. In the default Compose configuration, the backend connects to Ollama running outside the Compose network.
 
 > **Note on ADR naming:** Some ADRs reference "Next.js". The actual frontend is **React 19 + Vite** (a single-page app), not Next.js. Trust the code over the ADR titles where they conflict.
 

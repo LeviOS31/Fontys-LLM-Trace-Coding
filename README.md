@@ -36,7 +36,7 @@ flowchart LR
     LLM["LLM provider outside Compose<br/>Ollama by default<br/>OpenRouter / Gemini configurable"]
 
     Browser -->|"Loads SPA (HTTP)"| Frontend
-    Browser <-->|"REST / JSON request + response<br/>VITE_API_URL (default :8080)"| Backend
+    Frontend <-->|"REST / JSON request + response<br/>VITE_API_URL (default :8080)"| Backend
     Backend -->|"EF Core / Npgsql<br/>read and write application data"| Database
     Migrator -->|"EF Core MigrateAsync<br/>creates / updates module schemas"| Database
     Backend -->|"Microsoft.Extensions.AI<br/>OllamaSharp or OpenAI-compatible client"| LLM
@@ -44,7 +44,7 @@ flowchart LR
 
 The backend is a **modular monolith** ([ADR-001](docs/ADR/ADR-001-modular-monolith-architecture.md)): each domain is an isolated .NET project with its own `DbContext` and migrations, communicating through `*.Contracts` projects rather than direct references ([ADR-005](docs/ADR/ADR-005-contracts-pattern-inter-module-communication.md)). A separate **MigrationRunner** console app applies all module migrations on startup. Everything is orchestrated with Docker Compose ([ADR-014](docs/ADR/ADR-014-docker-docker-compose.md)).
 
-The browser loads the frontend from nginx, then calls the backend API directly using the build-time `VITE_API_URL`. The API handles application requests and LLM calls; the one-shot MigrationRunner independently updates the shared PostgreSQL database before exiting. In the default Compose configuration, the backend connects to Ollama running outside the Compose network.
+The browser loads the frontend from nginx; the React app then calls the backend API using the build-time `VITE_API_URL` (the request runs in the browser, not from the nginx container). The API handles application requests and LLM calls; the one-shot MigrationRunner independently updates the shared PostgreSQL database before exiting. In the default Compose configuration, the backend connects to Ollama running outside the Compose network.
 
 > **Note on ADR naming:** Some ADRs reference "Next.js". The actual frontend is **React 19 + Vite** (a single-page app), not Next.js. Trust the code over the ADR titles where they conflict.
 

@@ -78,4 +78,31 @@ describe('ResultCard', () => {
     expect(screen.queryByText('The trace satisfies the criterion.')).not.toBeInTheDocument();
     expect(screen.queryByText('Model timed out')).not.toBeInTheDocument();
   });
+
+  it('shows safety concerns from the automated review', () => {
+    renderCard({
+      safetyReview: {
+        status: 'reviewed',
+        flagged: true,
+        concerns: ['The explanation uses a demeaning stereotype.'],
+      },
+    });
+
+    expect(screen.getByText('Potential safety concerns flagged')).toBeInTheDocument();
+    expect(screen.getByText('The explanation uses a demeaning stereotype.')).toBeInTheDocument();
+  });
+
+  it('makes an unavailable safety review explicit', () => {
+    renderCard({
+      safetyReview: {
+        status: 'unavailable',
+        flagged: false,
+        concerns: [],
+        message: 'Review manually.',
+      },
+    });
+
+    expect(screen.getByText('Automated safety review unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Review manually.')).toBeInTheDocument();
+  });
 });

@@ -1,6 +1,7 @@
 import { BASE_URL } from './api.ts';
 import type { AxialCode } from '../types/axialCode.ts';
 import { ApiError } from '../types/ApiError.ts';
+import type { OutputSafetyReview } from '../types/outputSafety.ts';
 
 export interface GenerateAxialCodesDto {
   feedback: string | null;
@@ -10,6 +11,7 @@ export interface GenerateAxialCodesDto {
 export interface AxialCodingResultResponse {
   axialCodingResultId: string;
   axialCodes: AxialCode[];
+  safetyReview: OutputSafetyReview;
 }
 
 export interface NegativeExampleDraftRequest {
@@ -91,18 +93,45 @@ export async function generateAxialCodingResults(
   }
 
   if (response.status === 204) {
-    return { axialCodingResultId: '', axialCodes: [] };
+    return {
+      axialCodingResultId: '',
+      axialCodes: [],
+      safetyReview: {
+        status: 'unavailable',
+        flagged: false,
+        concerns: [],
+        message: 'Safety review status was not returned. Review generated content manually.',
+      },
+    };
   }
 
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) {
-    return { axialCodingResultId: '', axialCodes: [] };
+    return {
+      axialCodingResultId: '',
+      axialCodes: [],
+      safetyReview: {
+        status: 'unavailable',
+        flagged: false,
+        concerns: [],
+        message: 'Safety review status was not returned. Review generated content manually.',
+      },
+    };
   }
 
   const json = await response.json();
   const axialCodes = Array.isArray(json) ? json : (json.axialCodes ?? json.axialcodes ?? []);
   const axialCodingResultId = json.axialCodingResultId ?? json.id ?? '';
-  return { axialCodingResultId, axialCodes };
+  return {
+    axialCodingResultId,
+    axialCodes,
+    safetyReview: json.safetyReview ?? {
+      status: 'unavailable',
+      flagged: false,
+      concerns: [],
+      message: 'Safety review status was not returned. Review generated content manually.',
+    },
+  };
 }
 
 export async function saveAxialCodingResults(

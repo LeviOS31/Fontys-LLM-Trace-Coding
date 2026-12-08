@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CurrentAxialCodesResponse } from '../../../shared/api/axialCode';
 import { QUERY_KEYS } from '../../../shared/api/queryKeys';
 import type { AxialCode } from '../../../shared/types/axialCode';
+import type { OutputSafetyReview } from '../../../shared/types/outputSafety';
 import AxialCodePage from '../AxialCodePage';
 
 const { useCurrentCodes, useOpenCodes, useSaveCodes, codes } = vi.hoisted(() => ({
@@ -41,6 +42,7 @@ vi.mock('../components/GenerateAxailCodesPanal/GenerateAxialCodesPanel.tsx', () 
       axialCodingResultId: string;
       axialCodes: AxialCode[];
       feedback: string | null;
+      safetyReview?: OutputSafetyReview;
     }) => void;
   }) => (
     <button
@@ -49,6 +51,11 @@ vi.mock('../components/GenerateAxailCodesPanal/GenerateAxialCodesPanel.tsx', () 
           axialCodingResultId: 'result-1',
           axialCodes: codes,
           feedback: null,
+          safetyReview: {
+            status: 'reviewed',
+            flagged: true,
+            concerns: ['Potentially biased category wording.'],
+          },
         })
       }
     >
@@ -127,5 +134,7 @@ describe('AxialCodePage', () => {
         negativeExampleReasoning: '',
       }),
     ]);
+    expect(screen.getByText('Potential safety concerns flagged')).toBeInTheDocument();
+    expect(screen.getByText('Potentially biased category wording.')).toBeInTheDocument();
   });
 });

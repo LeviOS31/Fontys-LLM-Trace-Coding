@@ -4,12 +4,15 @@ using JudgeTemplates.Contracts.Features.InternalGetJudgeTemplates;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
+using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
 using RawLLMOutputs.Contracts.Features.GetRawLLMOutput;
 using RawLLMOutputs.Contracts.Features.GetRawLLMOutputs;
 using Serilog;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Interfaces;
+using Shared.Models;
+using Shared.Services;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Traces.Contracts.Features.InternalGetTraceTranscripts;
@@ -127,6 +130,19 @@ public class JudgeTracesForAxialCodeHandler
             return ErrorCode.EntityNotFound;
         }
 
+        var safetyReviewEnabledResult = await _mediator.Send(
+            new GetOutputSafetyReviewEnabledQuery
+            {
+                ProjectId = request.ProjectId,
+                UserId = request.UserId,
+            },
+            cancellationToken
+        );
+        if (safetyReviewEnabledResult.IsError)
+        {
+            return safetyReviewEnabledResult.ErrorCode!.Value;
+        }
+
         var inputProblems = JudgeRunValidator.CheckInputs(
             request.JudgeTemplateIds, //.Append(Guid.NewGuid()) to test the validator
             templateResult.Value.JudgeTemplates.Select(t => t.JudgeTemplateId),
@@ -155,6 +171,7 @@ public class JudgeTracesForAxialCodeHandler
                     request.UserId,
                     judge.Content,
                     trace.Transcript,
+                    safetyReviewEnabledResult.Value,
                     cancellationToken
                 );
                 results.Add(
@@ -166,7 +183,8 @@ public class JudgeTracesForAxialCodeHandler
                         Verdict = result.IsError ? null : (result.Value.Result ? "True" : "False"),
                         Reasoning = result.IsError ? null : result.Value.Reasoning,
                         Error = result.IsError ? result.ErrorCode!.Value.ToString() : null,
-                        JudgingTrace = true
+                        JudgingTrace = true,
+                        SafetyReview = result.IsError ? null : result.Value.SafetyReview,
                     }
                 );
             }
@@ -178,6 +196,7 @@ public class JudgeTracesForAxialCodeHandler
                     request.UserId,
                     judge.Content,
                     rawdata.Output,
+                    safetyReviewEnabledResult.Value,
                     cancellationToken
                 );
 
@@ -190,7 +209,8 @@ public class JudgeTracesForAxialCodeHandler
                         Verdict = result.IsError ? null : (result.Value.Result ? "True" : "False"),
                         Reasoning = result.IsError ? null : result.Value.Reasoning,
                         Error = result.IsError ? result.ErrorCode!.Value.ToString() : null,
-                        JudgingTrace = false
+                        JudgingTrace = false,
+                        SafetyReview = result.IsError ? null : result.Value.SafetyReview,
                     }
                 );
             }
@@ -343,6 +363,7 @@ public class JudgeTracesForAxialCodeHandler
     {
         public required bool Result { get; init; }
         public required string Reasoning { get; init; }
+        public OutputSafetyReview? SafetyReview { get; init; }
     }
 
     private sealed record JudgeResultJson
@@ -405,6 +426,7 @@ public class JudgeTracesForAxialCodeHandler
         Guid userId,
         string judgeInstructions,
         string traceContent,
+        bool safetyReviewEnabled,
         CancellationToken cancellationToken
     )
     {
@@ -439,7 +461,15 @@ public class JudgeTracesForAxialCodeHandler
 
         try
         {
-            return ParseJudgeResponse(responseText);
+            var verdict = ParseJudgeResponse(responseText);
+            var safetyReview = safetyReviewEnabled
+                ? await LlmOutputSafetyReviewer.ReviewAsync(
+                    chatClientResult.Value,
+                    verdict.Reasoning,
+                    cancellationToken
+                )
+                : null;
+            return verdict with { SafetyReview = safetyReview };
         }
         catch (JsonException ex)
         {

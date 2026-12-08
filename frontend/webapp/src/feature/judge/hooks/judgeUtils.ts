@@ -1,5 +1,5 @@
 export type { JudgeTemplate } from '../../../shared/types/judgeTemplate';
-
+import type { OutputSafetyReview } from '../../../shared/types/outputSafety';
 
 export type JudgeCollection = {
   judgeCollectionId: string;
@@ -22,6 +22,7 @@ export type JudgeResult = {
   reasoning: string | null;
   error: string | null;
   judgingTrace: boolean; //true if trace is judged, false if raw LLM output is judged
+  safetyReview?: OutputSafetyReview | null;
 };
 
 // Response of the POST that runs the judge.

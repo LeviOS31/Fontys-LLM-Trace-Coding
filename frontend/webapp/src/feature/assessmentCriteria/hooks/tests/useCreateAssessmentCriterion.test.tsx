@@ -21,6 +21,7 @@ describe('useCreateAssessmentCriterion', () => {
       userId: 'user-1',
       name: 'Example',
       description: '',
+      outputSafetyReviewEnabled: false,
       versions: [],
       assessmentCriteria: [{ criterionId: 'existing', criterion: 'Existing criterion' }],
     };

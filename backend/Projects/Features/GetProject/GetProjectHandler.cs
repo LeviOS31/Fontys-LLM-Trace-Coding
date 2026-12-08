@@ -1,4 +1,4 @@
-﻿using System.Data.Common;
+using System.Data.Common;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Projects.Data;
@@ -80,6 +80,7 @@ public class GetProjectHandler : IRequestHandler<GetProjectQuery, Result<GetProj
             ProjectId = project.ProjectId,
             Name = project.Name,
             Description = project.Description,
+            OutputSafetyReviewEnabled = project.OutputSafetyReviewEnabled,
             Versions = versions.Value.Versions,     
             AssessmentCriteria = assessmentCriteria.Value.criteriaList,
         };

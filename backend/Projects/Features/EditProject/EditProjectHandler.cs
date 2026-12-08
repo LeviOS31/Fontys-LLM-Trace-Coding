@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
@@ -56,6 +56,10 @@ public class EditProjectHandler : IRequestHandler<EditProjectRequest, Result<Edi
         // Update project
         project.Name = request.Name;
         project.Description = request.Description;
+        if (request.OutputSafetyReviewEnabled.HasValue)
+        {
+            project.OutputSafetyReviewEnabled = request.OutputSafetyReviewEnabled.Value;
+        }
 
         try
         {
@@ -74,6 +78,7 @@ public class EditProjectHandler : IRequestHandler<EditProjectRequest, Result<Edi
             UserId = project.UserId,
             Name = project.Name,
             Description = project.Description,
+            OutputSafetyReviewEnabled = project.OutputSafetyReviewEnabled,
         };
     }
 }

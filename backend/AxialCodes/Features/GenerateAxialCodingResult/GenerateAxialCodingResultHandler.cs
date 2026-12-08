@@ -39,8 +39,6 @@ public class GenerateAxialCodingResultHandler
     private const int MaxJudgeChars = 3000;           // what the judge sees, per message
     private const int MaxJudgedReasoningChars = 800;  // leaves room for the fallback prefix under the 1000 column
     private const int MaxNegativeAttempts = 6;
-    private const int ClearNegativeScore = 15;        // at or below this a negative is accepted immediately
-    private const int MaxNegativeScore = 40;          // above this a "false" verdict is too borderline to show
 
     // The model is nondeterministic: a missing field or a paraphrased quote can succeed on a second try.
     private const int MaxGenerationAttempts = 2;
@@ -54,6 +52,9 @@ public class GenerateAxialCodingResultHandler
     );
     private static readonly Lazy<string> _axialCodingVerificationPrompt = new(() =>
         LoadPrompt("AxialCodes.Resources.Prompts.AxialCodingVerificationPrompt.txt")
+    );
+    private static readonly Lazy<string> _negativeExamplePrompt = new(() =>
+        LoadPrompt("AxialCodes.Resources.Prompts.NegativeExamplePrompt.txt")
     );
 
     private readonly AxialCodeDbContext _dbContext;
@@ -198,6 +199,7 @@ public class GenerateAxialCodingResultHandler
             AxialCodingResultId = axialCodingResult.AxialCodingResultId,
             AxialCodes = axialCodingResult.AxialCodes.Select(ac => new AxialCodeViewModel
             {
+                AxialCodeId = ac.AxialCodeId,
                 Label = ac.Label,
                 Description = ac.Description,
                 TraceIds = ac.TraceIds,
@@ -996,16 +998,13 @@ public class GenerateAxialCodingResultHandler
         return positives;
     }
 
-    // Finds a real trace that does not exhibit the behaviour. Nothing is generated. Candidates are
-    // open-coded traces outside this axial code, ranked by overlap with the code's label, description
-    // and its "Mark false when" near miss. The judge must say false; a clearly low match score is
-    // accepted immediately, otherwise the lowest-scoring false verdict among the candidates is used.
+    // Propose one likely near-miss from another open-coded trace. The user, not the model,
+    // decides whether it is a valid negative example.
     private async Task<ExampleResult?> FindRealNegativeAsync(
         Guid userId,
         Guid projectId,
         Guid projectVersionId,
         AxialCodeLlmItem candidate,
-        ExampleResult positive,
         List<OpenCodeLlmItem> openCodes,
         Dictionary<int, Guid> mapping,
         Dictionary<Guid, IReadOnlyList<TraceMessage>?> traceCache,
@@ -1046,7 +1045,6 @@ public class GenerateAxialCodingResultHandler
             .OrderBy(_ => Random.Shared.Next())
             .ToList();
 
-        ExampleJudgment? best = null;
         foreach (var other in pool)
         {
             var messages = await LoadTraceMessagesCachedAsync(
@@ -1063,33 +1061,14 @@ public class GenerateAxialCodingResultHandler
             }
 
             var excerpt = BuildExcerptExample(messages);
-            if (excerpt == null || NormalizeForMatch(excerpt.Trace) == NormalizeForMatch(positive.Trace))
+            if (excerpt != null)
             {
-                continue;
-            }
-
-            var judged = await JudgeExampleAsync(userId, candidate, excerpt, expectedResult: false, cancellationToken);
-            if (judged?.MatchesExpected != true || judged.MatchScore > MaxNegativeScore)
-            {
-                continue;
-            }
-
-            if (judged.MatchScore <= ClearNegativeScore)
-            {
-                return judged.Example;
-            }
-
-            if (best == null || judged.MatchScore < best.MatchScore)
-            {
-                best = judged;
+                return excerpt;
             }
         }
 
-        if (best == null)
-        {
-            Logger.Information("No real negative example found for axial code {Label}", candidate.Label);
-        }
-        return best?.Example;
+        Logger.Information("No real negative-example candidate found for axial code {Label}", candidate.Label);
+        return null;
     }
 
     // Trace loading

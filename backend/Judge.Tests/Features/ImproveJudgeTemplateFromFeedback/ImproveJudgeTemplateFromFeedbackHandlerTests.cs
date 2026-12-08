@@ -116,6 +116,7 @@ public sealed class ImproveJudgeTemplateFromFeedbackHandlerTests
                             Name = "Test template",
                             Content = ExistingTemplate,
                             IsDeprecated = false,
+                            VersionNumber = 1,
                         },
                     ],
                 }
@@ -213,6 +214,7 @@ public sealed class ImproveJudgeTemplateFromFeedbackHandlerTests
                             Name = "Test template",
                             Content = ExistingTemplate,
                             IsDeprecated = false,
+                            VersionNumber = 1,
                         },
                     ],
                 }

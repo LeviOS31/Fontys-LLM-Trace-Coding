@@ -56,6 +56,7 @@ public class GetAxialCodesHandler : IRequestHandler<GetAxialCodesQuery, Result<G
                     .ThenInclude(c => c.OpenCodeJustifications)
                 .Where(a => a.ProjectVersionId == query.ProjectVersionId)
                 .OrderByDescending(a => a.CreatedAt)
+                .ThenByDescending(a => a.AxialCodingResultId)
                 .FirstOrDefaultAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is DbUpdateException or DbException or InvalidOperationException)

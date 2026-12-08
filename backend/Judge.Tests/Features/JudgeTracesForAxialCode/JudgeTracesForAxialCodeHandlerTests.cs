@@ -85,6 +85,7 @@ public class JudgeTracesForAxialCodeHandlerTests
                                 Name = "Test template",
                                 Content = TemplateContent,
                                 IsDeprecated = false,
+                                VersionNumber = 3,
                             },
                         ],
                     }
@@ -209,6 +210,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         collection.Name.ShouldBe("Test template");
         collection.IsEvaluation.ShouldBeFalse();
         (await context.JudgeRuns.CountAsync()).ShouldBe(2);
+        (await context.JudgeRuns.Select(run => run.TemplateVersionNumber).Distinct().SingleAsync()).ShouldBe(3);
         await mediator.Received(2).Send(
             Arg.Is<InternalGetTraceTranscriptsRequest>(transcriptRequest =>
                 transcriptRequest.TraceIds != null

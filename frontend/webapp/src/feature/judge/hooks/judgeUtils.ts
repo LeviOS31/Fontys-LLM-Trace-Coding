@@ -36,6 +36,7 @@ export type JudgeRunSummary = {
   trueCount: number;
   falseCount: number;
   failedCount: number;
+  templateVersionNumber?: number | null;
   feedback: string | null;
 };
 

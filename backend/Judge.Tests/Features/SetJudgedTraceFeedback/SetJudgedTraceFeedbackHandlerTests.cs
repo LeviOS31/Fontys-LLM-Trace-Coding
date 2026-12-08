@@ -82,6 +82,7 @@ public class SetJudgedTraceFeedbackHandlerTests
                                 Name = "Test template",
                                 Content = "Template",
                                 IsDeprecated = false,
+                                VersionNumber = 1,
                             },
                         ],
                     }

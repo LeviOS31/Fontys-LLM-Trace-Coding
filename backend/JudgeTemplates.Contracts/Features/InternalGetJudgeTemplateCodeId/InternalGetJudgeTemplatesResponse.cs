@@ -11,4 +11,5 @@ public record JudgeTemplateViewModel
     public required string Name { get; init; }
     public required string Content { get; init; }
     public required bool IsDeprecated { get; init; }
+    public required int VersionNumber { get; init; }
 }

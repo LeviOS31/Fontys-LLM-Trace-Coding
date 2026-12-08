@@ -47,33 +47,39 @@ public class InternalGetAxialCodeByIdHandler
             return ErrorCode.InvalidRequest;
         }
 
-        // Get axial code by Id from the active axial-coding result.
+        // The current-code endpoint returns the newest result, which may still be a draft.
         InternalGetAxialCodeByIdResponse? axialCode;
         try
         {
-            axialCode = await _dbContext
+            var currentResult = await _dbContext
                 .AxialCodingResults.AsNoTracking()
-                .Where(a => a.ProjectVersionId == request.ProjectVersionId && a.IsActive)
-                .SelectMany(a => a.AxialCodes)
-                .Where(a => a.AxialCodeId == request.AxialCodeId)
-                .Select(a => new InternalGetAxialCodeByIdResponse
+                .Where(result => result.ProjectVersionId == request.ProjectVersionId)
+                .OrderByDescending(result => result.CreatedAt)
+                .ThenByDescending(result => result.AxialCodingResultId)
+                .Include(result => result.AxialCodes)
+                    .ThenInclude(code => code.OpenCodeJustifications)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            axialCode = currentResult?.AxialCodes
+                .Where(code => code.AxialCodeId == request.AxialCodeId)
+                .Select(code => new InternalGetAxialCodeByIdResponse
                 {
-                    AxialCodeId = a.AxialCodeId,
+                    AxialCodeId = code.AxialCodeId,
                     ProjectVersionId = request.ProjectVersionId,
-                    Label = a.Label,
-                    Description = a.Description,
-                    TraceIds = a.TraceIds,
-                    JudgeGuidelines = a.JudgeGuidelines,
-                    OpenCodeJustifications = a
-                        .OpenCodeJustifications.Select(j => new OpenCodeJustificationViewModel
+                    Label = code.Label,
+                    Description = code.Description,
+                    TraceIds = code.TraceIds,
+                    JudgeGuidelines = code.JudgeGuidelines,
+                    OpenCodeJustifications = code.OpenCodeJustifications.Select(j =>
+                        new OpenCodeJustificationViewModel
                         {
                             TraceId = j.TraceId,
                             Quote = j.Quote,
                             Justification = j.Justification,
-                        })
-                        .ToList(),
+                        }
+                    ).ToList(),
                 })
-                .FirstOrDefaultAsync(cancellationToken);
+                .FirstOrDefault();
         }
         catch (Exception ex) when (ex is DbUpdateException or DbException or InvalidOperationException)
         {

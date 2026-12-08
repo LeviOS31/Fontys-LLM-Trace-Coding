@@ -78,6 +78,9 @@ namespace Judge.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("TemplateVersionNumber")
+                        .HasColumnType("integer");
+
                     b.Property<int>("TotalCount")
                         .HasColumnType("integer");
 

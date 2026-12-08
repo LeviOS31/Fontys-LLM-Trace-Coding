@@ -307,6 +307,7 @@ public class JudgeTracesForAxialCodeHandler
                 TrueCount = judgeResults.Count(r => r.Status == "Success" && r.Verdict == "True"),
                 FalseCount = judgeResults.Count(r => r.Status == "Success" && r.Verdict == "False"),
                 FailedCount = judgeResults.Count(r => r.Status == "Error"),
+                TemplateVersionNumber = template.VersionNumber,
             };
 
             judgeCollection.judgeRuns.Add(judgeRun);

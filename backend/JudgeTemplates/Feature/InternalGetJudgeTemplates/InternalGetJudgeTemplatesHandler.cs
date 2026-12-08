@@ -73,7 +73,8 @@ public class InternalGetJudgeTemplatesHandler
                     axialCodes.First(a => a.AxialCodeId == jt.AxialCodeId),
                     jt.CustomJudgeTemplateContent
                 ),
-                IsDeprecated = jt.IsDeprecated
+                IsDeprecated = jt.IsDeprecated,
+                VersionNumber = jt.CurrentVersionNumber ?? 1
             }).ToArray()
         };
         return response;

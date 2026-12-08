@@ -13,7 +13,16 @@ const { useCurrentCodes, useOpenCodes, useSaveCodes, codes } = vi.hoisted(() => 
   useCurrentCodes: vi.fn(),
   useOpenCodes: vi.fn(),
   useSaveCodes: vi.fn(),
-  codes: [{ label: 'Reliability', description: 'Failures', traceIds: ['trace-1'] }],
+  codes: [
+    {
+      axialCodeId: 'code-1',
+      label: 'Reliability',
+      description: 'Failures',
+      traceIds: ['trace-1'],
+      negativeExampleTrace: 'User: Test\nAssistant: Does not fit.',
+      negativeExampleReasoning: 'The response does not show the behavior.',
+    },
+  ],
 }));
 
 vi.mock('../hooks/useGetCurrentAxialCodesOfVersion.ts', () => ({
@@ -107,7 +116,7 @@ describe('AxialCodePage', () => {
   it('caches the first generated result without requiring optional negative examples', () => {
     useCurrentCodes.mockReturnValue({ data: undefined });
     useOpenCodes.mockReturnValue({ data: [{ traceId: 'trace-1', openCode: 'A failure' }] });
-    const save = vi.fn((_resultId, callbacks) => callbacks.onSuccess());
+    const save = vi.fn((_request, callbacks) => callbacks.onSuccess());
     useSaveCodes.mockReturnValue({ mutate: save, isPending: false });
 
     const { client } = renderPage('/projects/project-1/versions/version-1/axial-code');

@@ -15,6 +15,7 @@ public class JudgeRun
     public required int TrueCount { get; init; }
     public required int FalseCount { get; init; }
     public required int FailedCount { get; init; }
+    public int? TemplateVersionNumber { get; set; }
     public string? Feedback { get; set; }
 }
 

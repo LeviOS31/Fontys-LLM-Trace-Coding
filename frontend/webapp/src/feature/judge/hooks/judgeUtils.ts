@@ -3,6 +3,7 @@ import type { OutputSafetyReview } from '../../../shared/types/outputSafety';
 
 export type JudgeCollection = {
   judgeCollectionId: string;
+  judgeTemplateId?: string | null;
   name: string;
   versionId: string;
   createdAt: string;
@@ -36,6 +37,7 @@ export type JudgeRunSummary = {
   trueCount: number;
   falseCount: number;
   failedCount: number;
+  templateVersionNumber?: number | null;
   feedback: string | null;
 };
 

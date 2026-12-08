@@ -88,8 +88,10 @@ public class JudgeTracesForAxialCodeHandlerTests
                             new()
                             {
                                 JudgeTemplateId = _axialCodeIds[0],
+                                Name = "Test template",
                                 Content = TemplateContent,
                                 IsDeprecated = false,
+                                VersionNumber = 3,
                             },
                         ],
                     }
@@ -196,6 +198,44 @@ public class JudgeTracesForAxialCodeHandlerTests
         item.Verdict.ShouldBe("True");
         item.Reasoning.ShouldBe("The trace shows it.");
         item.Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task TestingRunsForSameTemplateReuseItsCollectionAndAppendRuns()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClient(TrueResponse, FalseResponse, TrueResponse, FalseResponse);
+        var mediator = CreateMediator(transcripts: Transcripts(_traceId1, _traceId2));
+        var handler = new JudgeTracesForAxialCodeHandler(context, mediator, builder);
+        var request = CreateRequest() with
+        {
+            TraceIds = [_traceId1, _traceId2],
+            IsEvaluation = false,
+        };
+
+        var firstRun = await handler.Handle(request, CancellationToken.None);
+        var secondRun = await handler.Handle(request, CancellationToken.None);
+
+        firstRun.IsSuccess.ShouldBeTrue();
+        secondRun.IsSuccess.ShouldBeTrue();
+        secondRun.Value!.JudgeCollectionId.ShouldBe(firstRun.Value!.JudgeCollectionId);
+        secondRun.Value.Results.Single().Count().ShouldBe(2);
+        (await context.JudgeCollections.CountAsync()).ShouldBe(1);
+        var collection = await context.JudgeCollections.SingleAsync();
+        collection.JudgeTemplateId.ShouldBe(_axialCodeIds[0]);
+        collection.Name.ShouldBe("Test template");
+        collection.IsEvaluation.ShouldBeFalse();
+        (await context.JudgeRuns.CountAsync()).ShouldBe(2);
+        (await context.JudgeRuns.Select(run => run.TemplateVersionNumber).Distinct().SingleAsync()).ShouldBe(3);
+        await mediator.Received(2).Send(
+            Arg.Is<InternalGetTraceTranscriptsRequest>(transcriptRequest =>
+                transcriptRequest.TraceIds != null
+                && transcriptRequest.TraceIds.Length == 2
+                && transcriptRequest.TraceIds[0] == _traceId1
+                && transcriptRequest.TraceIds[1] == _traceId2
+            ),
+            Arg.Any<CancellationToken>()
+        );
     }
 
     [Fact]

@@ -68,11 +68,13 @@ public class InternalGetJudgeTemplatesHandler
             JudgeTemplates = judgeTemplates.Select(jt => new JudgeTemplateViewModel
             {
                 JudgeTemplateId = jt.JudgeTemplateId,
+                Name = jt.JudgeTemplateName,
                 Content = DefaultJudgeTemplate.Render(
                     axialCodes.First(a => a.AxialCodeId == jt.AxialCodeId),
                     jt.CustomJudgeTemplateContent
                 ),
-                IsDeprecated = jt.IsDeprecated
+                IsDeprecated = jt.IsDeprecated,
+                VersionNumber = jt.CurrentVersionNumber ?? 1
             }).ToArray()
         };
         return response;

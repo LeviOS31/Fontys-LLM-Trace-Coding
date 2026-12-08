@@ -82,6 +82,7 @@ function renderDetails(
     resultsLoading: false,
     onBack: vi.fn(),
     evaluating: false,
+    onRunImprovedTemplate: vi.fn(),
     ...overrides,
   };
   const queryClient = new QueryClient({
@@ -170,6 +171,7 @@ describe('JudgeRunDetails', () => {
   });
 
   it('generates, edits, and saves an improvement from existing evaluations', async () => {
+    const rerunTemplate = vi.fn();
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'POST') {
         return {
@@ -193,7 +195,11 @@ describe('JudgeRunDetails', () => {
         json: async () => ({ judgedTraceFeedbacks: [{ traceId: 'trace-1' }] }),
       } as Response;
     });
-    renderDetails({ evaluating: true }, { ok: false, status: 404 }, fetchMock as typeof fetch);
+    renderDetails(
+      { evaluating: true, onRunImprovedTemplate: rerunTemplate },
+      { ok: false, status: 404 },
+      fetchMock as typeof fetch
+    );
 
     fireEvent.click(await screen.findByRole('button', { name: /Improve the Judge/ }));
 
@@ -217,7 +223,7 @@ describe('JudgeRunDetails', () => {
     expect(within(preview).getByText('+ - User added guideline').style.backgroundColor).toBe(
       'var(--green-3)'
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Accept changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and run' }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -240,6 +246,7 @@ describe('JudgeRunDetails', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Improve the Judge' })).not.toBeInTheDocument()
     );
+    expect(rerunTemplate).toHaveBeenCalledOnce();
   });
 
   it('cancels a generated improvement without saving the template', async () => {

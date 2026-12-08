@@ -64,10 +64,14 @@ describe('frontend visual regression', () => {
       if (pathname === '/v1/projects') {
         body = { projects: [project] };
       } else if (pathname === `/v1/projects/${project.projectId}`) {
+        request.alias = 'getProject';
         body = project;
       } else if (pathname.endsWith('/traces/collections')) {
         body = { traceCollections: [] };
       } else if (pathname.endsWith('/statistics')) {
+        if (pathname === `/v1${projectPath}/statistics`) {
+          request.alias = 'getProjectStatistics';
+        }
         body = pathname.endsWith(`/versions/${project.versions[0].versionId}/statistics`)
           ? {
               versionTraceCount: 0,
@@ -126,6 +130,7 @@ describe('frontend visual regression', () => {
 
   it('matches the project analytics page', () => {
     cy.visit(projectPath);
+    cy.wait(['@getProject', '@getProjectStatistics']);
     cy.contains('Project Analytics').should('be.visible');
     cy.contains('Details').should('be.visible');
     captureAndCompare('project');

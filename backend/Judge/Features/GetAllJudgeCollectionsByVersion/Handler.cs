@@ -75,6 +75,7 @@ namespace Judge.Features.GetAllJudgeCollectionsByVersion
                     {
                         JudgeCollectionId = c.JudgeCollectionId,
                         Name = c.Name,
+                        JudgeTemplateId = c.JudgeTemplateId,
                         RunCount = runcount[c.JudgeCollectionId],
                         TraceCount = tracecounts[c.JudgeCollectionId],
                         SuccesCount = succescounts[c.JudgeCollectionId],

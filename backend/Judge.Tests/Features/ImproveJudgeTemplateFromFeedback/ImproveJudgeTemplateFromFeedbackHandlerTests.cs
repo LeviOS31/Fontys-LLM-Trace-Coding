@@ -113,8 +113,10 @@ public sealed class ImproveJudgeTemplateFromFeedbackHandlerTests
                         new JudgeTemplateViewModel
                         {
                             JudgeTemplateId = TemplateId,
+                            Name = "Test template",
                             Content = ExistingTemplate,
                             IsDeprecated = false,
+                            VersionNumber = 1,
                         },
                     ],
                 }
@@ -209,8 +211,10 @@ public sealed class ImproveJudgeTemplateFromFeedbackHandlerTests
                         new JudgeTemplateViewModel
                         {
                             JudgeTemplateId = TemplateId,
+                            Name = "Test template",
                             Content = ExistingTemplate,
                             IsDeprecated = false,
+                            VersionNumber = 1,
                         },
                     ],
                 }

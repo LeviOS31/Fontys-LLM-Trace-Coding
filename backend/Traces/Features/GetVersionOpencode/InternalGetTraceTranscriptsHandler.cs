@@ -55,6 +55,11 @@ public partial class InternalGetTraceTranscriptsHandler
                 );
             }
 
+            if (request.TraceIds is { Length: > 0 })
+            {
+                tracesQuery = tracesQuery.Where(t => request.TraceIds.Contains(t.TraceId));
+            }
+
             if (request.TraceCollectionIds is { Length: > 0 })
             {
                 tracesQuery = tracesQuery.Where(t => request.TraceCollectionIds.Contains(t.TraceCollectionId));

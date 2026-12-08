@@ -20,31 +20,58 @@ The platform supports a qualitative-research workflow over LLM traces:
 
 A local LLM (via **Ollama**) powers the AI-assisted generation steps. The design is explicitly **human-in-the-loop** ([ADR-017](docs/ADR/ADR-017-human-in-the-loop-design-principle.md)) and **local-first** ([ADR-022](docs/ADR/ADR-022-local-first-deployment.md)).
 
-Generated axial-code results (including feedback-guided regeneration) and Judge reasoning can receive an advisory LLM-based safety review. It is off by default for each project; owners can enable or disable it from the project Details panel. When enabled, the check uses additional calls to the configured model, which may consume extra credits. Potential concerns are surfaced for human review; a clean result is not a guarantee of safety. It does not silently rewrite or block generated content.
+### User workflow
+
+```mermaid
+flowchart TD
+    Start([Open the app]) --> Project["Load projects; create a project or open an existing one"]
+    Project --> Version["Create a project version"]
+    Version --> Import["Import trace file(s) into the version<br/>OTLP/JSONL"]
+    Import --> OpenCode["Open-code traces or trace groups<br/>save annotations"]
+    OpenCode --> Axial["Generate axial codes from the version's open codes"]
+
+    Axial --> Template["Generate judge template(s) from axial codes"]
+    Axial -. "Optional: add or edit positive / negative examples" .-> Examples["Add examples to axial codes"]
+    Examples --> Template
+
+    Template --> Judge["Run the judge on selected trace data"]
+    Template -. "Optional: edit a generated template" .-> EditTemplate["Review and save template edits"]
+    EditTemplate --> Judge
+
+    Judge --> Results["View judge run results"]
+    Results -. "Optional, in Test templates mode" .-> Evaluate["Review each verdict and reasoning<br/>submit evaluation feedback"]
+    Results --> NextTraces["Use judge output to prepare new trace file(s)<br/>(manual step)"]
+    Evaluate --> NextTraces
+    NextTraces --> Version
+```
+
+This is an iterative workflow: judge results inform the next trace file(s), which are imported into a new project version before coding and judging again. Preparing those files is a manual step outside the app. Example editing, template editing, and human evaluation of judge output are optional; output evaluation is available when testing templates.
 
 ### High-level architecture
 
-```
-┌────────────────────┐      HTTPS/REST       ┌──────────────────────────┐
-│   Frontend (SPA)   │ ───────────────────▶  │  Backend API (.NET 10)   │
-│  React 19 + Vite   │   VITE_API_URL        │  Modular monolith / CQRS │
-│  Radix UI + RQuery │ ◀───────────────────  │  Minimal APIs + Mediator │
-└────────────────────┘      JSON             └────────────┬─────────────┘
-                                                          │ EF Core (Npgsql)
-                                            ┌─────────────┴─────────────┐
-                                            │      PostgreSQL 18         │
-                                            │ (one DbContext per module  │
-                                            │  — see ADR-004)            │
-                                            └────────────────────────────┘
-                                            ▲
-              ┌─────────────────────────────┘
-              │ Microsoft.Extensions.AI + OllamaSharp
-   ┌──────────┴──────────┐
-   │  Ollama (external)  │  default model: gpt-oss:120b-cloud
-   └─────────────────────┘
+```mermaid
+flowchart LR
+    Browser["User's browser"]
+
+    subgraph Compose["Docker Compose"]
+        Frontend["Frontend container<br/>React 19 + Vite SPA<br/>nginx :8080 (host :3000)"]
+        Backend["Backend container<br/>ASP.NET Core .NET 10 API :8080<br/>modular monolith / CQRS"]
+        Migrator["MigrationRunner container<br/>applies each module's EF Core migrations<br/>then exits"]
+        Database[("PostgreSQL 18<br/>persistent volume")]
+    end
+
+    LLM["LLM provider outside Compose<br/>Ollama by default<br/>OpenRouter / Gemini configurable"]
+
+    Browser -->|"Loads SPA (HTTP)"| Frontend
+    Frontend <-->|"REST / JSON request + response<br/>VITE_API_URL (default :8080)"| Backend
+    Backend -->|"EF Core / Npgsql<br/>read and write application data"| Database
+    Migrator -->|"EF Core MigrateAsync<br/>creates / updates module schemas"| Database
+    Backend -->|"Microsoft.Extensions.AI<br/>OllamaSharp or OpenAI-compatible client"| LLM
 ```
 
 The backend is a **modular monolith** ([ADR-001](docs/ADR/ADR-001-modular-monolith-architecture.md)): each domain is an isolated .NET project with its own `DbContext` and migrations, communicating through `*.Contracts` projects rather than direct references ([ADR-005](docs/ADR/ADR-005-contracts-pattern-inter-module-communication.md)). A separate **MigrationRunner** console app applies all module migrations on startup. Everything is orchestrated with Docker Compose ([ADR-014](docs/ADR/ADR-014-docker-docker-compose.md)).
+
+The browser loads the frontend from nginx; the React app then calls the backend API using the build-time `VITE_API_URL` (the request runs in the browser, not from the nginx container). The API handles application requests and LLM calls; the one-shot MigrationRunner independently updates the shared PostgreSQL database before exiting. In the default Compose configuration, the backend connects to Ollama running outside the Compose network.
 
 > **Note on ADR naming:** Some ADRs reference "Next.js". The actual frontend is **React 19 + Vite** (a single-page app), not Next.js. Trust the code over the ADR titles where they conflict.
 
@@ -475,6 +502,57 @@ Per the PR template, every PR must include unit tests for changed business logic
 | E2E                  | Cypress                          | `npx cypress open` / `npx cypress run` (from `frontend/webapp/`) |
 | Frontend performance | Lighthouse CI                    | `npm run lighthouse` (from `frontend/webapp/`)                   |
 | Backend performance  | k6                               | `k6 run backend/k6/api.js` (from the repository root)            |
+
+### CI testing flow
+
+```mermaid
+flowchart TD
+    Trigger["Push to any branch<br/>PR targeting main or develop<br/>Manual workflow run"]
+
+    subgraph FastChecks["Parallel checks"]
+        BackendTests["Backend: .NET restore, build, and tests"]
+        FrontendQuality["Frontend: lint and TypeScript checks"]
+        FrontendUnit["Frontend: Vitest unit and component tests"]
+        FrontendIntegration["Frontend: Vitest retrieval integration test"]
+    end
+
+    FrontendBuild["Build frontend for production"]
+    ChecksPassed["Backend tests and frontend checks/build pass"]
+    DockerGate{"Docker build runs for this event?<br/>PR, manual run, or push to main/develop"}
+    DockerBuild["Build backend, frontend, and migrator images"]
+    E2EStack["Start Docker Compose test stack<br/>PostgreSQL + MigrationRunner + API + frontend<br/>Ollama for LLM-backed tests"]
+    Cypress["Cypress browser tests<br/>selected LLM and trace-group flows"]
+    Visual["PR targeting main/develop:<br/>visual regression checks"]
+    FullBrowser["Manual run with run_full_browser_suite=true:<br/>full Cypress suite"]
+    FeatureEnd["Feature-branch push:<br/>workflow ends after fast checks"]
+    Deploy["Push to main only:<br/>deploy images after smoke tests"]
+    Lighthouse["Lighthouse frontend performance audit"]
+    K6Stack["Start disposable backend test stack<br/>PostgreSQL + MigrationRunner + API + Ollama"]
+    K6["k6 API journey and read-only load test"]
+
+    Trigger --> BackendTests
+    Trigger --> FrontendQuality
+    Trigger --> FrontendUnit
+    Trigger --> FrontendIntegration
+    FrontendQuality --> FrontendBuild
+    FrontendUnit --> FrontendBuild
+    FrontendIntegration --> FrontendBuild
+    BackendTests --> ChecksPassed
+    FrontendBuild --> ChecksPassed
+    ChecksPassed --> DockerGate
+    DockerGate -->|"Yes"| DockerBuild
+    DockerGate -->|"No"| FeatureEnd
+    DockerBuild -->|"PR, manual run, or push to main/develop"| E2EStack
+    E2EStack --> Cypress
+    Cypress -->|"PR (when visual spec exists)"| Visual
+    Cypress -->|"Manual run + pre-release option"| FullBrowser
+    Cypress -->|"Push to main only"| Deploy
+    FrontendBuild -. "Push to develop, or manual run + pre-release option" .-> Lighthouse
+    DockerBuild -. "Push to develop, or manual run + pre-release option" .-> K6Stack
+    K6Stack --> K6
+```
+
+Every push runs the fast backend/frontend checks; pull requests run only when targeting `main` or `develop`. A push to a feature branch ends after those checks. Passing checks lead to Docker image builds and full-stack Cypress tests on pull requests, pushes to `main`/`develop`, and manual runs. Pull requests also run visual regression checks when the spec exists. A manual run executes the full Cypress suite and performance audits only when `run_full_browser_suite` is enabled. Lighthouse and k6 also run on pushes to `develop`; image deployment happens only after successful smoke tests on a push to `main`.
 
 **Cypress** resets and seeds the database before each run via Docker. `cypress.config.ts` runs `npm run docker:reset` on `before:run`, then registers `task` hooks (`resetDb`, `seedProjects`, `seedTraces`, …) that talk to Postgres directly. Requirements:
 

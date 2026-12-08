@@ -38,6 +38,7 @@ public static class JudgeEndpoints
                         ProjectVersionId = projectVersionId,
                         JudgeTemplateIds = body.JudgeTemplateIds,
                         TraceCollectionIds = body.TraceCollectionIds,
+                        TraceIds = body.TraceIds,
                         IsEvaluation = body.IsEvaluation,
                         RawLLMOutputIds = body.RawLLMOutputIds,
                     };

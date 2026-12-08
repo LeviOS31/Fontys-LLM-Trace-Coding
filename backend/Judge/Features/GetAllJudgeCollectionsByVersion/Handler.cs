@@ -48,8 +48,9 @@ namespace Judge.Features.GetAllJudgeCollectionsByVersion
             try
             {
                 var judgecollections = await _dbContext.JudgeCollections
-                     .Where(c => c.ProjectVersionId == request.VersionId)
-                     .ToListAsync(cancellationToken);
+                    .Where(c => c.ProjectVersionId == request.VersionId
+                            && c.IsEvaluation == request.IsEvaluation)
+                    .ToListAsync(cancellationToken);
 
                 Dictionary<Guid, int> runcount = new Dictionary<Guid, int>();
                 Dictionary<Guid, int> tracecounts = new Dictionary<Guid, int>();
@@ -74,6 +75,7 @@ namespace Judge.Features.GetAllJudgeCollectionsByVersion
                     {
                         JudgeCollectionId = c.JudgeCollectionId,
                         Name = c.Name,
+                        JudgeTemplateId = c.JudgeTemplateId,
                         RunCount = runcount[c.JudgeCollectionId],
                         TraceCount = tracecounts[c.JudgeCollectionId],
                         SuccesCount = succescounts[c.JudgeCollectionId],

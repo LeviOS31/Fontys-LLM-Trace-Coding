@@ -10,11 +10,11 @@ name: CI/CD
 #                           selected E2E tests with visual regression
 #                           (smoke-test job)
 #   Before a release     manual run with "run_full_browser_suite" ticked
-#                        -> full Cypress suite, Lighthouse performance audit,
-#                           reminder for the manual accessibility review
+#                        -> full Cypress suite, Lighthouse and k6 performance
+#                           audits, reminder for the manual accessibility review
 #
 # Pushes to main and develop (i.e. merged PRs) also run everything a PR does,
-# plus the Lighthouse audit on develop. Only pushes to main deploy.
+# plus the Lighthouse and k6 audits on develop. Only pushes to main deploy.
 on:
   push:
     branches: ["**"]
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       run_full_browser_suite:
-        description: "Pre-release checks: full Cypress suite and Lighthouse performance audit"
+        description: "Pre-release checks: full browser suite and performance audits"
         type: boolean
         default: false
         required: false
@@ -199,7 +199,7 @@ jobs:
   frontend-lighthouse:
     name: Frontend Lighthouse audits
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     needs: [frontend-build]
     # Performance audit: after merges into develop, and on a manual
     # pre-release run with the box ticked.
@@ -237,6 +237,134 @@ jobs:
           path: frontend/webapp/.lighthouseci
           include-hidden-files: true
           if-no-files-found: ignore
+
+  backend-k6:
+    name: Backend k6 load test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [docker-build]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && inputs.run_full_browser_suite)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Expose GitHub runtime for cache backend
+        uses: crazy-max/ghaction-github-runtime@v3
+
+      - name: Write Compose override for backend readiness
+        run: |
+          cat > docker-compose.k6.yml <<'EOF'
+          services:
+            db:
+              healthcheck:
+                test: ["CMD-SHELL", "pg_isready -U user -d mydb"]
+                interval: 5s
+                timeout: 5s
+                retries: 10
+            ollama:
+              image: ollama/ollama:latest
+              volumes:
+                - k6_ollama_data:/root/.ollama
+              healthcheck:
+                test: ["CMD", "ollama", "list"]
+                interval: 5s
+                timeout: 5s
+                retries: 30
+            migrator:
+              build:
+                cache_from:
+                  - type=gha,scope=migrator
+              depends_on:
+                db:
+                  condition: service_healthy
+            backend:
+              build:
+                cache_from:
+                  - type=gha,scope=backend
+              extra_hosts:
+                - "host.docker.internal:host-gateway"
+              environment:
+                AI__Ollama__Endpoint: http://ollama:11434/
+                AI__Ollama__Model: qwen2.5:3b
+              depends_on:
+                db:
+                  condition: service_healthy
+                migrator:
+                  condition: service_completed_successfully
+                ollama:
+                  condition: service_healthy
+          volumes:
+            k6_ollama_data:
+          EOF
+
+      - name: Start Ollama and pull the k6 model
+        run: |
+          docker compose -f docker-compose.yaml -f docker-compose.k6.yml up -d ollama
+          for i in $(seq 1 30); do
+            if docker compose -f docker-compose.yaml -f docker-compose.k6.yml exec -T ollama ollama list; then
+              break
+            fi
+            sleep 2
+          done
+          docker compose -f docker-compose.yaml -f docker-compose.k6.yml exec -T ollama ollama pull qwen2.5:3b
+
+      - name: Start backend stack
+        env:
+          COMPOSE_BAKE: "true"
+        run: docker compose -f docker-compose.yaml -f docker-compose.k6.yml up -d --build db backend migrator
+
+      - name: Wait for API and database migrations
+        run: |
+          for i in $(seq 1 60); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/v1/projects || echo "000")
+            if [ "$status" = "200" ]; then
+              echo "Projects API is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Projects API did not become ready in time"
+          docker compose -f docker-compose.yaml -f docker-compose.k6.yml logs backend db migrator
+          exit 1
+
+      - name: Run backend k6 load test
+        run: k6 run --summary-export backend/k6/summary.json backend/k6/api.js
+        env:
+          K6_BASE_URL: http://localhost:8080
+          K6_LLM_PROVIDER: ollama
+          K6_LLM_ENDPOINT: http://ollama:11434/
+          K6_LLM_MODEL: qwen2.5:3b
+          K6_TEST_SETTINGS_WRITE: "true"
+          K6_COVERAGE_VUS: "1"
+
+      - name: Add k6 results to workflow summary
+        if: always() && hashFiles('backend/k6/summary.md') != ''
+        run: cat backend/k6/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload backend k6 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-k6-report
+          path: |
+            backend/k6/summary.html
+            backend/k6/summary.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yaml -f docker-compose.k6.yml logs
+
+      - name: Tear down backend stack
+        if: always()
+        run: docker compose -f docker-compose.yaml -f docker-compose.k6.yml down -v
 
   docker-build:
     name: Docker build (with layer cache)
@@ -404,6 +532,7 @@ jobs:
           echo "Backend did not become ready in time"
           exit 1
 
+
       - name: Wait for frontend to respond
         run: |
           for i in $(seq 1 15); do
@@ -426,9 +555,9 @@ jobs:
         run: npx cypress run --browser electron --spec "cypress/e2e/**/*.a11y.cy.ts"
         working-directory: frontend/webapp
 
-      - name: Report accessibility checks are not implemented yet
+      - name: Explain accessibility test coverage
         if: hashFiles('frontend/webapp/cypress/e2e/**/*.a11y.cy.ts') == ''
-        run: echo "No Cypress-specific accessibility specs found; axe route scans run in the frontend Vitest suite."
+        run: echo "No Cypress-specific accessibility specs are defined. axe route and component checks run in the frontend-unit-component Vitest job."
 
       - name: Run visual regression E2E checks when present
         if: github.event_name == 'pull_request' && hashFiles('frontend/webapp/cypress/e2e/visual-regression.cy.ts') != ''
@@ -446,7 +575,7 @@ jobs:
 
       - name: Remind reviewers about manual release audits
         if: github.event_name == 'workflow_dispatch' && inputs.run_full_browser_suite
-        run: echo "::notice::Complete the manual accessibility review and performance audit before release; automated checks are not configured yet."
+        run: echo "::notice::Complete the manual accessibility review before release. Automated axe checks and Lighthouse/k6 performance audits run in this workflow."
 
       - name: Upload Cypress screenshots and videos
         if: always()

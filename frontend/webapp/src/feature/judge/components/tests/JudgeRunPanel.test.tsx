@@ -24,7 +24,7 @@ vi.mock('../TraceCollectionSelect.tsx', () => ({
 afterEach(cleanup);
 
 const templates: JudgeTemplate[] = [
-  { id: 't1', axialCodeId: 'a1', name: 'Reliability', isDeprecated: false },
+  { id: 't1', axialCodeId: 'a1', name: 'Reliability', isDeprecated: false, description: 'd1', template: 'prompt 1' },
 ];
 
 type Overrides = Partial<React.ComponentProps<typeof RunJudgePanel>>;
@@ -34,7 +34,11 @@ function renderPanel(overrides: Overrides = {}) {
     mode: 'testing' as const,
     onModeChange: vi.fn(),
     templates,
+    selectedTemplates: [] as JudgeTemplate[],
+    onEditTemplate: vi.fn(),
     onTemplateChange: vi.fn(),
+    rawdatas: [],
+    onRawDataChange: vi.fn(),
     onCollectionChange: vi.fn(),
     onRun: vi.fn(),
     canRun: true,
@@ -65,13 +69,13 @@ describe('RunJudgePanel', () => {
 
   it('runs the judge when the form is submitted and running is allowed', () => {
     const { onRun } = renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'Run judge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test judge' }));
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 
-  it('disables the run button and ignores submits when running is not allowed', () => {
+  it('disables the test button and ignores submits when running is not allowed', () => {
     const { onRun, container } = renderPanel({ canRun: false });
-    expect(screen.getByRole('button', { name: 'Run judge' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Test judge' })).toBeDisabled();
     fireEvent.submit(container.querySelector('form')!);
     expect(onRun).not.toHaveBeenCalled();
   });
@@ -79,7 +83,7 @@ describe('RunJudgePanel', () => {
   it('shows the running label while loading', () => {
     renderPanel({ loading: true, canRun: false });
     expect(screen.getByRole('button', { name: 'Running judge' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Run judge' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Test judge' })).not.toBeInTheDocument();
   });
 
   it('does not render an error callout without an error', () => {
@@ -92,4 +96,20 @@ describe('RunJudgePanel', () => {
     expect(screen.getByText('Request failed (500).')).toBeInTheDocument();
     expect(screen.getByText('{"detail":"boom"}')).toBeInTheDocument();
   });
+
+  it('shows a preview of the selected templates in testing mode', () => {
+  renderPanel({ selectedTemplates: templates });
+  expect(screen.getByText('Reliability')).toBeInTheDocument();
+});
+
+it('opens the editor for a template via its Edit button', () => {
+  const { onEditTemplate } = renderPanel({ selectedTemplates: templates });
+  fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+  expect(onEditTemplate).toHaveBeenCalledWith('t1');
+});
+
+it('does not show the template preview in evaluation mode', () => {
+  renderPanel({ mode: 'run', selectedTemplates: templates });
+  expect(screen.queryByRole('button', { name: /edit/i })).not.toBeInTheDocument();
+});
 });

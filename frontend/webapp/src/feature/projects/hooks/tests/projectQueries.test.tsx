@@ -39,6 +39,7 @@ describe('Project query hooks', () => {
       userId: 'user-1',
       name: 'Study',
       description: '',
+      outputSafetyReviewEnabled: false,
       versions: [],
       assessmentCriteria: [],
     };

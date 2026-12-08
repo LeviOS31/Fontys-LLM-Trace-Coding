@@ -136,6 +136,36 @@ public class InternalGetAxialCodeByIdHandlerTests
         result.Value.TraceIds.ShouldBe(traceIds);
     }
 
+    [Fact]
+    public async Task WhenLatestDraftContainsAxialCode_ReturnAxialCode()
+    {
+        var request = CreateRequest();
+        var axialCode = new AxialCode
+        {
+            AxialCodingResultId = Guid.NewGuid(),
+            AxialCodingResult = null,
+            AxialCodeId = request.AxialCodeId,
+            Label = "Latest draft",
+            Description = "A code in the latest draft",
+            TraceIds = [],
+        };
+        var currentResult = CreateAxialCodingResult(request.ProjectVersionId, axialCode);
+        currentResult.IsActive = false;
+
+        var mockContext = CreateMockContextWithResults(currentResult);
+        var mediator = Substitute.For<IMediator>();
+        mediator
+            .Send(Arg.Any<GetProjectQuery>(), Arg.Any<CancellationToken>())
+            .Returns(CreateProjectResponse(request.ProjectVersionId));
+
+        var handler = new InternalGetAxialCodeByIdHandler(mockContext, mediator);
+
+        var result = await handler.Handle(request, CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Label.ShouldBe("Latest draft");
+    }
+
     private static InternalGetAxialCodeByIdRequest CreateRequest()
     {
         return new InternalGetAxialCodeByIdRequest

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using FluentValidation;
 using Mediator;
 using Projects.Data.Models;
@@ -12,6 +12,7 @@ public record EditProjectRequest : IRequest<Result<EditProjectResponse>>
     public Guid ProjectId { get; init; }
     public required string Name { get; init; }
     public required string Description { get; init; }
+    public bool? OutputSafetyReviewEnabled { get; init; }
 }
 
 public sealed class EditProjectRequestValidator : AbstractValidator<EditProjectRequest>

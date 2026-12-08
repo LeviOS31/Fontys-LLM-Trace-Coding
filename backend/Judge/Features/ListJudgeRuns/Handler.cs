@@ -56,6 +56,7 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
                     TrueCount = r.TrueCount,
                     FalseCount = r.FalseCount,
                     FailedCount = r.FailedCount,
+                    TemplateVersionNumber = r.TemplateVersionNumber,
                 })
                 .ToListAsync(cancellationToken);
 
@@ -68,6 +69,7 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
                 TrueCount = r.TrueCount,
                 FalseCount = r.FalseCount,
                 FailedCount = r.FailedCount,
+                TemplateVersionNumber = r.TemplateVersionNumber,
             }).ToList();
 
             return new ListJudgeRunsResponse

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { AxialCode } from '../../../../shared/types/axialCode.ts';
 import { useGenerateAxialCodingResults } from '../../hooks/useGenerateAxialCodingResult.ts';
 import { useGetOpenCodesByVersion } from '../../hooks/useGetOpenCodesByVersion.ts';
@@ -6,6 +6,7 @@ import { Button, Kbd, Text, Box, Flex } from '@radix-ui/themes';
 import { Sparkles, RefreshCw } from 'lucide-react';
 import RegenerateFeedbackModal from '../RegenerateFeedbackModal.tsx';
 import { colors } from '../../../../shared/styling/colors.ts';
+import type { OutputSafetyReview } from '../../../../shared/types/outputSafety.ts';
 
 type Props = {
   projectId: string;
@@ -15,6 +16,7 @@ type Props = {
     axialCodingResultId: string;
     axialCodes: AxialCode[];
     feedback: string | null;
+    safetyReview: OutputSafetyReview;
   }) => void;
 };
 
@@ -32,34 +34,41 @@ export function GenerateAxialCodesPanel({
   const isRegenerate = axialCodes && axialCodes.length > 0;
   const openCodeCount = openCodes?.length;
 
-  const handleGenerate = (feedback: string | null) => {
-    const normalizedAxialCodes = axialCodes && axialCodes.length > 0 ? axialCodes : null;
-    setModalOpen(false);
-    mutate(
-      { feedback, axialCodes: normalizedAxialCodes },
-      {
-        onSuccess: (generated) => {
-          console.log('generate response', generated);
-          const generatedAxialCodes = Array.isArray(generated)
-            ? generated
-            : (generated?.axialCodes ?? []);
-          const axialCodingResultId =
-            !Array.isArray(generated) && generated?.axialCodingResultId
-              ? generated.axialCodingResultId
-              : '';
-          if (!axialCodingResultId || generatedAxialCodes.length === 0) {
-            console.error('Unusable generate response', {
+  const handleGenerate = useCallback(
+    (feedback: string | null) => {
+      const normalizedAxialCodes = axialCodes && axialCodes.length > 0 ? axialCodes : null;
+      setModalOpen(false);
+      mutate(
+        { feedback, axialCodes: normalizedAxialCodes },
+        {
+          onSuccess: (generated) => {
+            const generatedAxialCodes = Array.isArray(generated)
+              ? generated
+              : (generated?.axialCodes ?? []);
+            const axialCodingResultId =
+              !Array.isArray(generated) && generated?.axialCodingResultId
+                ? generated.axialCodingResultId
+                : '';
+            if (!axialCodingResultId || generatedAxialCodes.length === 0) {
+              console.error('Unusable generate response', {
+                axialCodingResultId,
+                count: generatedAxialCodes.length,
+              });
+              return;
+            }
+            onGenerated?.({
               axialCodingResultId,
-              count: generatedAxialCodes.length,
+              axialCodes: generatedAxialCodes,
+              feedback,
+              safetyReview: generated.safetyReview,
             });
-            return;
-          }
-          onGenerated?.({ axialCodingResultId, axialCodes: generatedAxialCodes, feedback });
-        },
-        onError: (err) => console.error('Generate failed', err),
-      }
-    );
-  };
+          },
+          onError: (err) => console.error('Generate failed', err),
+        }
+      );
+    },
+    [axialCodes, mutate, onGenerated]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Box, Card, Flex, Text } from '@radix-ui/themes';
+import { Badge, Box, Card, Flex, Text } from '@radix-ui/themes';
 import { ChevronDown, ChevronUp, Minus, Plus } from 'lucide-react';
 import type { AxialCodeSnapshotCode } from '../../../../shared/types/axialCodeSnapshotCode.ts';
 import { colors } from '../../../../shared/styling/colors.ts';
@@ -67,6 +67,7 @@ export default function AxialCodeCard({ code, onHover, snap }: AxialCodeCardProp
   const Chevron = expanded ? ChevronUp : ChevronDown;
 
   const prevalence = Math.min(100, Math.max(0, code.prevalence));
+  const hasExamples = Boolean(code.positiveExample || code.negativeExample);
 
   return (
     <Card
@@ -96,6 +97,14 @@ export default function AxialCodeCard({ code, onHover, snap }: AxialCodeCardProp
               {code.name}
             </Text>
             {code.changeKind && <ChangeKindBadge kind={code.changeKind} />}
+            <Badge
+              size="1"
+              variant="soft"
+              color={hasExamples ? 'green' : 'red'}
+              data-testid="axial-code-examples-badge"
+            >
+              {hasExamples ? 'Has examples' : 'No examples'}
+            </Badge>
           </Flex>
 
           {code.changeKind && <ChangeDetails code={code} />}
@@ -139,7 +148,7 @@ export default function AxialCodeCard({ code, onHover, snap }: AxialCodeCardProp
             />
           </Box>
 
-          {expanded && <AxialCodeDetails code={code} />}
+          {expanded && <AxialCodeDetails code={code} snap={snap} />}
 
           <Text
             asChild

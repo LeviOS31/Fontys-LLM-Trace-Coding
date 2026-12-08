@@ -6,13 +6,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CurrentAxialCodesResponse } from '../../../shared/api/axialCode';
 import { QUERY_KEYS } from '../../../shared/api/queryKeys';
 import type { AxialCode } from '../../../shared/types/axialCode';
+import type { OutputSafetyReview } from '../../../shared/types/outputSafety';
 import AxialCodePage from '../AxialCodePage';
 
 const { useCurrentCodes, useOpenCodes, useSaveCodes, codes } = vi.hoisted(() => ({
   useCurrentCodes: vi.fn(),
   useOpenCodes: vi.fn(),
   useSaveCodes: vi.fn(),
-  codes: [{ label: 'Reliability', description: 'Failures', traceIds: ['trace-1'] }],
+  codes: [
+    {
+      axialCodeId: 'code-1',
+      label: 'Reliability',
+      description: 'Failures',
+      traceIds: ['trace-1'],
+      negativeExampleTrace: 'User: Test\nAssistant: Does not fit.',
+      negativeExampleReasoning: 'The response does not show the behavior.',
+    },
+  ],
 }));
 
 vi.mock('../hooks/useGetCurrentAxialCodesOfVersion.ts', () => ({
@@ -32,6 +42,7 @@ vi.mock('../components/GenerateAxailCodesPanal/GenerateAxialCodesPanel.tsx', () 
       axialCodingResultId: string;
       axialCodes: AxialCode[];
       feedback: string | null;
+      safetyReview?: OutputSafetyReview;
     }) => void;
   }) => (
     <button
@@ -40,6 +51,11 @@ vi.mock('../components/GenerateAxailCodesPanal/GenerateAxialCodesPanel.tsx', () 
           axialCodingResultId: 'result-1',
           axialCodes: codes,
           feedback: null,
+          safetyReview: {
+            status: 'reviewed',
+            flagged: true,
+            concerns: ['Potentially biased category wording.'],
+          },
         })
       }
     >
@@ -97,23 +113,28 @@ describe('AxialCodePage', () => {
     expect(screen.getByText('Not found')).toBeInTheDocument();
   });
 
-  it('auto-approves the first generated result and caches its axial codes', () => {
+  it('caches the first generated result without requiring optional negative examples', () => {
     useCurrentCodes.mockReturnValue({ data: undefined });
     useOpenCodes.mockReturnValue({ data: [{ traceId: 'trace-1', openCode: 'A failure' }] });
-    const save = vi.fn((_resultId, callbacks) => callbacks.onSuccess());
+    const save = vi.fn((_request, callbacks) => callbacks.onSuccess());
     useSaveCodes.mockReturnValue({ mutate: save, isPending: false });
 
     const { client } = renderPage('/projects/project-1/versions/version-1/axial-code');
     fireEvent.click(screen.getByRole('button', { name: 'Generate test result' }));
 
-    expect(save).toHaveBeenCalledWith(
-      'result-1',
-      expect.objectContaining({ onSuccess: expect.any(Function) })
-    );
+    expect(save).not.toHaveBeenCalled();
     expect(
       client.getQueryData<CurrentAxialCodesResponse>(
         QUERY_KEYS.axialCoding.currentAxialCodesOfVersion('version-1')
       )?.axialCodes
-    ).toEqual(codes);
+    ).toEqual([
+      expect.objectContaining({
+        axialCodeId: 'code-1',
+        negativeExampleTrace: '',
+        negativeExampleReasoning: '',
+      }),
+    ]);
+    expect(screen.getByText('Potential safety concerns flagged')).toBeInTheDocument();
+    expect(screen.getByText('Potentially biased category wording.')).toBeInTheDocument();
   });
 });

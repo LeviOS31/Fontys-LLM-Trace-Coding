@@ -56,6 +56,11 @@ namespace Projects.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("OutputSafetyReviewEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 

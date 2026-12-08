@@ -35,6 +35,7 @@ const projectList: Omit<Project, 'versions'>[] = [
     userId: 'user-1',
     name: 'Alpha',
     description: 'Alpha project',
+    outputSafetyReviewEnabled: false,
     assessmentCriteria: [],
   },
 ];

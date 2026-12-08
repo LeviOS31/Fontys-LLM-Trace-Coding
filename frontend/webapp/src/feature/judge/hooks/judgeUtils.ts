@@ -1,12 +1,9 @@
-export type JudgeTemplate = {
-  id: string;
-  axialCodeId: string;
-  name: string;
-  isDeprecated: boolean;
-};
+export type { JudgeTemplate } from '../../../shared/types/judgeTemplate';
+import type { OutputSafetyReview } from '../../../shared/types/outputSafety';
 
 export type JudgeCollection = {
   judgeCollectionId: string;
+  judgeTemplateId?: string | null;
   name: string;
   versionId: string;
   createdAt: string;
@@ -24,6 +21,8 @@ export type JudgeResult = {
   verdict: string | null;
   reasoning: string | null;
   error: string | null;
+  judgingTrace: boolean; //true if trace is judged, false if raw LLM output is judged
+  safetyReview?: OutputSafetyReview | null;
 };
 
 // Response of the POST that runs the judge.
@@ -38,6 +37,8 @@ export type JudgeRunSummary = {
   trueCount: number;
   falseCount: number;
   failedCount: number;
+  templateVersionNumber?: number | null;
+  feedback: string | null;
 };
 
 export type JudgeRunListItem = JudgeRunSummary & { name: string | null };

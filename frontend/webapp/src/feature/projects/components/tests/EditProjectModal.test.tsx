@@ -66,6 +66,7 @@ const project: Omit<Project, 'versions'> = {
   userId: 'user-1',
   name: 'Research project',
   description: 'Original description',
+  outputSafetyReviewEnabled: false,
   assessmentCriteria: [],
 };
 
@@ -100,6 +101,7 @@ describe('EditProjectModal', () => {
         projectId: 'project-1',
         name: 'Updated project',
         description: 'Updated description',
+        outputSafetyReviewEnabled: false,
       },
       expect.objectContaining({ onSuccess: expect.any(Function) })
     );

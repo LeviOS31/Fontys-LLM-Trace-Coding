@@ -137,14 +137,19 @@ export async function generateAxialCodingResults(
 export async function saveAxialCodingResults(
   projectId: string,
   projectVersionId: string,
-  axialCodingResultId: string
+  axialCodingResultId: string,
+  negativeExamples: AxialCodeNegativeExampleUpdate[]
 ): Promise<void> {
   const url = new URL(
     `/v1/projects/${projectId}/versions/${projectVersionId}/axial-coding-results/${axialCodingResultId}/save`,
     BASE_URL
   );
 
-  const response = await fetch(url.toString(), { method: 'POST' });
+  const response = await fetch(url.toString(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ negativeExamples }),
+  });
 
   if (!response.ok) {
     throw new ApiError('Failed to save axial coding results', response.status);

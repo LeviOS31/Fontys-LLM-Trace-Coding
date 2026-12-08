@@ -1,4 +1,4 @@
-using Mediator;
+﻿using Mediator;
 using Shared;
 
 namespace JudgeTemplates.Contracts.Features.DeleteJudgeTemplatesOfAxialCodes;

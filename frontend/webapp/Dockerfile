@@ -37,6 +37,7 @@ COPY nginx.conf /etc/nginx/nginx.conf
 # Copy the static build output from the build stage to Nginx's default HTML serving directory
 COPY --chown=nginx:nginx --from=builder /app/dist /usr/share/nginx/html
 
+COPY --chmod=755 40-config.sh /docker-entrypoint.d/40-config.sh
 # Use a built-in non-root user for security best practices
 USER nginx
 

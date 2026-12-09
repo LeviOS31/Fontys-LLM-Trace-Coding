@@ -292,6 +292,9 @@ jobs:
               environment:
                 AI__Ollama__Endpoint: http://ollama:11434/
                 AI__Ollama__Model: qwen2.5:3b
+                # The k6 journey only checks that judging works: 2 runs per item keep it within the request timeout
+                # on the CPU-only runner (the default is 100).
+                Judge__Metrics__Runs: "2"
               depends_on:
                 db:
                   condition: service_healthy

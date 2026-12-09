@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using OllamaSharp.Models.Exceptions;
 using Serilog;
@@ -18,7 +20,8 @@ namespace Shared.Llm;
 public sealed class OllamaGuardedChatClient(
     IChatClient innerClient,
     OllamaSettings settings,
-    OllamaRequestLimiter limiter
+    OllamaRequestLimiter limiter,
+    HttpClient? httpClient = null
 ) : DelegatingChatClient(innerClient)
 {
     private static readonly ILogger Logger = Log.ForContext<OllamaGuardedChatClient>();
@@ -28,6 +31,56 @@ public sealed class OllamaGuardedChatClient(
         ChatOptions? options = null,
         CancellationToken cancellationToken = default
     ) => RunAsync(token => base.GetResponseAsync(messages, options, token), cancellationToken);
+
+    /// <summary>
+    /// Lets the model continue its own, unfinished answer and returns the candidates for the next token only.
+    /// The conversation ends with an assistant message (<paramref name="assistantPrefix"/>), which Ollama's
+    /// <c>/api/chat</c> continues instead of starting a new reply. Generation is greedy (temperature 0) and stops
+    /// after one token. Runs under the same request slot, timeout and error handling as chat requests.
+    /// </summary>
+    /// <remarks>Called directly over HTTP because OllamaSharp's chat request has no log probability options.</remarks>
+    public Task<OllamaContinuation> ContinueAssistantAsync(
+        string userPrompt,
+        string assistantPrefix,
+        int topLogprobs,
+        CancellationToken cancellationToken
+    )
+    {
+        if (httpClient is null)
+        {
+            throw new InvalidOperationException("This Ollama client was created without an HTTP client.");
+        }
+
+        var model = (GetService(typeof(ChatClientMetadata)) as ChatClientMetadata)?.DefaultModelId;
+        return RunAsync(
+            async token =>
+            {
+                var body = new JsonObject
+                {
+                    ["model"] = model,
+                    ["stream"] = false,
+                    ["logprobs"] = true,
+                    ["top_logprobs"] = topLogprobs,
+                    ["messages"] = new JsonArray(
+                        new JsonObject { ["role"] = "user", ["content"] = userPrompt },
+                        new JsonObject { ["role"] = "assistant", ["content"] = assistantPrefix }
+                    ),
+                    ["options"] = new JsonObject { ["temperature"] = 0, ["num_predict"] = 1 },
+                };
+                using var response = await httpClient
+                    .PostAsync(
+                        "api/chat",
+                        new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+                        token
+                    )
+                    .ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                var json = JsonNode.Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
+                return OllamaContinuation.FromChatResponse(json);
+            },
+            cancellationToken
+        );
+    }
 
     /// <summary>
     /// Runs a call made directly on the native Ollama client (for example <c>/api/generate</c>, which returns

@@ -70,63 +70,63 @@ describe('ResultCard', () => {
     expect(screen.queryByText('Model timed out')).not.toBeInTheDocument();
   });
 
-  describe('confidence', () => {
-    it.each([
-      [0.97, 'Confidence: 97%', 'green'],
-      [0.8, 'Confidence: 80%', 'amber'],
-      [0.55, 'Confidence: 55%', 'red'],
-    ])('shows confidence %s as %s in %s', (confidence, text, color) => {
-      renderCard({ confidence });
-      expect(screen.getByText(text)).toHaveAttribute('data-accent-color', color);
-    });
-
-    it('hides the confidence when the provider returned none', () => {
-      renderCard({ confidence: null });
-      expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
-    });
-  });
-
-  describe('consistency', () => {
-    const repetition = (verdict: string | null, status = 'Success') => ({
+  describe('metrics', () => {
+    const run = (verdict: string | null, status = 'Success') => ({
       status,
       verdict,
-      reasoning: null,
       error: status === 'Success' ? null : 'LlmError',
     });
+    const runs = (trueRuns: number, falseRuns: number, failedRuns = 0) => [
+      ...Array.from({ length: trueRuns }, () => run('True')),
+      ...Array.from({ length: falseRuns }, () => run('False')),
+      ...Array.from({ length: failedRuns }, () => run(null, 'Error')),
+    ];
 
-    it('shows the score and how many repetitions agreed', () => {
-      renderCard({
-        consistency: 80,
-        repetitions: [
-          repetition('True'),
-          repetition('False'),
-          repetition('True'),
-          repetition('True'),
-          repetition('True'),
-        ],
-      });
-      expect(screen.getByText('Consistency: 80% (4/5)')).toHaveAttribute('data-accent-color', 'amber');
+    it('shows the consistency as the share of all runs that gave the verdict', () => {
+      renderCard({ verdict: 'True', consistency: 0.97, runs: runs(97, 3) });
+      expect(screen.getByText('Consistency: 97% (97/100)')).toHaveAttribute('data-accent-color', 'amber');
     });
 
-    it('lists every repetition, including failed ones', () => {
-      renderCard({
-        consistency: 100,
-        repetitions: [repetition('True'), repetition(null, 'Error')],
-      });
-      expect(screen.getByText('Consistency: 100% (1/1)')).toHaveAttribute('data-accent-color', 'green');
-      expect(screen.getByText('#1 True')).toBeInTheDocument();
-      expect(screen.getByText('#2 Failed')).toBeInTheDocument();
+    it('colours full agreement green and near coin flips red', () => {
+      renderCard({ verdict: 'True', consistency: 1, runs: runs(100, 0) });
+      expect(screen.getByText('Consistency: 100% (100/100)')).toHaveAttribute('data-accent-color', 'green');
+      cleanup();
+      renderCard({ verdict: 'True', consistency: 0.55, runs: runs(55, 45) });
+      expect(screen.getByText('Consistency: 55% (55/100)')).toHaveAttribute('data-accent-color', 'red');
     });
 
     it('marks a tie', () => {
-      renderCard({ consistency: 50, isTie: true, repetitions: [repetition('True'), repetition('False')] });
-      expect(screen.getByText('Consistency: 50% (tie)')).toHaveAttribute('data-accent-color', 'red');
+      renderCard({ verdict: 'True', consistency: 0.5, isTie: true, runs: runs(50, 50) });
+      expect(screen.getByText('Consistency: 50% (tie)')).toBeInTheDocument();
     });
 
-    it('hides consistency when it was not checked', () => {
+    it('summarises how the runs answered, including failures', () => {
+      renderCard({ verdict: 'True', consistency: 0.9, runs: runs(90, 8, 2) });
+      expect(screen.getByText('Runs: 90 true · 8 false · 2 failed')).toBeInTheDocument();
+    });
+
+    it.each([
+      [0.95, 'Confidence: 95%'],
+      [0.55, 'Confidence: 55%'],
+    ])('shows confidence %s as %s in a neutral colour with an explanation', (confidence, text) => {
+      renderCard({ confidence });
+      const badge = screen.getByText(text);
+      expect(badge).toHaveAttribute('data-accent-color', 'gray');
+      expect(badge.getAttribute('title')).toBe(
+        'How firmly the judge runs that agree with the verdict support it, read before the reasoning states its conclusion. Complements consistency (how many runs agree). Relative score, not a calibrated probability.'
+      );
+    });
+
+    it('never shows the entropy', () => {
+      renderCard({ confidence: 0.8 });
+      expect(screen.queryByText(/Entropy/)).not.toBeInTheDocument();
+    });
+
+    it('hides the metrics on results judged before they were measured', () => {
       renderCard();
       expect(screen.queryByText(/Consistency/)).not.toBeInTheDocument();
-      expect(screen.queryByText('Repetitions:')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Runs:/)).not.toBeInTheDocument();
     });
   });
 });

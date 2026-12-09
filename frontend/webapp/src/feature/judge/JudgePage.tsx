@@ -40,7 +40,6 @@ export default function JudgePage() {
   const [templateIds, setTemplateIds] = useState<string[]>([]);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [mode, setMode] = useState<JudgeMode>('run');
-  const [checkConsistency, setCheckConsistency] = useState(false);
   const [selectedTraceCollectionIds, setSelectedTraceCollectionIds] = useState<string[]>([]);
 
   const [rawdatas] = useState<RawData[]>([]);
@@ -236,7 +235,6 @@ export default function JudgePage() {
           RawLLMOutputIds: rawDataIds,
           traceCollectionIds: selectedTraceCollectionIds,
           isEvaluation: mode === 'run',
-          checkConsistency: mode === 'testing' && checkConsistency,
         }),
       });
       const data: unknown = await res.json();
@@ -378,7 +376,6 @@ export default function JudgePage() {
         mode={mode}
         onModeChange={(m) => {
           setMode(m);
-          setCheckConsistency(false);
           setTemplateIds([]);
           setSelectedCollectionId(null);
           setSelectedRunId(null);
@@ -392,8 +389,6 @@ export default function JudgePage() {
         error={error}
         selectedTemplates={selectedTemplates}
         onEditTemplate={setEditingTemplateId}
-        checkConsistency={checkConsistency}
-        onCheckConsistencyChange={setCheckConsistency}
         rawdatas={rawdatas}
         onRawDataChange={setRawDataIds}
       />

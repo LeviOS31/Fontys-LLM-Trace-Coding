@@ -45,6 +45,10 @@ public static class ResultExtensions
                         "The LLM did not answer in time.",
                         statusCode: StatusCodes.Status504GatewayTimeout
                     ),
+                    ErrorCode.LlmRateLimited => TypedResults.Problem(
+                        "The LLM provider is rate limiting requests.",
+                        statusCode: StatusCodes.Status429TooManyRequests
+                    ),
                     ErrorCode.LlmModelNotFound => TypedResults.Problem(
                         "The configured model is not available on the LLM server.",
                         statusCode: StatusCodes.Status503ServiceUnavailable

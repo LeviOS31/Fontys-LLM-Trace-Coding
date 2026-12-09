@@ -17,19 +17,13 @@ public record JudgeRunSummaryViewModel
     public required int FailedCount { get; init; }
     public string? Feedback { get; init; }
 
-    /// <summary>Below this confidence (0-1) a verdict counts as low confidence.</summary>
-    public const double LowConfidenceThreshold = 0.7;
-
-    /// <summary>Average verdict confidence (0-1) over results that have one; null when none do.</summary>
+    /// <summary>Average confidence (0-1) over results that have one; null when none do.</summary>
     public double? AverageConfidence { get; init; }
 
-    /// <summary>Number of results whose verdict confidence is below <see cref="LowConfidenceThreshold"/>.</summary>
-    public int LowConfidenceCount { get; init; }
-
-    /// <summary>Average consistency (0-100) over results judged repeatedly; null when consistency was not checked.</summary>
+    /// <summary>Average consistency (0-1) over the results; null for runs judged before consistency was measured.</summary>
     public double? AverageConsistency { get; init; }
 
-    /// <summary>Number of results whose repetitions did not all agree (consistency below 100).</summary>
+    /// <summary>Number of results whose runs did not all agree (consistency below 1).</summary>
     public int InconsistentCount { get; init; }
 }
 

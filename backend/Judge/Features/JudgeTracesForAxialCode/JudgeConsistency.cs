@@ -1,37 +1,43 @@
 namespace Judge.Features.JudgeTracesForAxialCode;
 
-/// <summary>The outcome of judging the same item several times.</summary>
-/// <param name="Verdict">The majority verdict; on a tie, the verdict of the first successful repetition.</param>
-/// <param name="Agreeing">How many successful repetitions gave <paramref name="Verdict"/>.</param>
-/// <param name="Successful">How many repetitions produced a verdict (failed repetitions are left out).</param>
-/// <param name="IsTie">True when as many repetitions said true as said false.</param>
-/// <param name="Score">Share of successful repetitions that agree with the verdict, from 0 to 100.</param>
-public sealed record ConsistencySummary(bool Verdict, int Agreeing, int Successful, bool IsTie, double Score);
+/// <summary>The outcome of one judge run: its answer, or null when the run failed.</summary>
+public sealed record JudgeRunOutcome(bool? Answer);
 
-/// <summary>
-/// Measures whether the judge gives the same verdict when it judges the same item repeatedly.
-/// It does not measure whether the verdict is correct: 5 times "false" is 100% consistent.
-/// </summary>
+/// <summary>The metrics of one judged item, aggregated over all of its runs.</summary>
+/// <param name="Answer">The majority answer; null when every run failed.</param>
+/// <param name="Consistency">Runs that gave the majority answer, divided by all runs (failed runs count as not agreeing).</param>
+/// <param name="Runs">How many runs were made (N_RUNS).</param>
+/// <param name="MajorityCount">How many runs gave the majority answer.</param>
+/// <param name="IsTie">True when as many runs answered true as false.</param>
+public sealed record JudgeItemMetrics(
+    bool? Answer,
+    double Consistency,
+    int Runs,
+    int MajorityCount,
+    bool IsTie
+);
+
+/// <summary>Combines an item's runs into its answer and consistency.</summary>
 public static class JudgeConsistency
 {
-    /// <summary>How many times each item is judged when consistency is checked.</summary>
-    public const int Repetitions = 5;
-
-    /// <summary>Summarises the verdicts of the repetitions (null = the repetition failed); null when all failed.</summary>
-    public static ConsistencySummary? Summarise(IReadOnlyList<bool?> verdicts)
+    /// <summary>
+    /// Majority answer and consistency (majority count / number of runs).
+    /// A tie is broken in favour of the answer of the earliest successful run, so the result is deterministic.
+    /// </summary>
+    public static JudgeItemMetrics AggregateRuns(IReadOnlyList<JudgeRunOutcome> runs)
     {
-        var successful = verdicts.Where(v => v.HasValue).Select(v => v!.Value).ToList();
+        var successful = runs.Where(r => r.Answer is not null).ToList();
         if (successful.Count == 0)
         {
-            return null;
+            return new JudgeItemMetrics(null, 0, runs.Count, 0, false);
         }
 
-        var trueCount = successful.Count(v => v);
+        var trueCount = successful.Count(r => r.Answer == true);
         var falseCount = successful.Count - trueCount;
         var isTie = trueCount == falseCount;
-        var verdict = isTie ? successful[0] : trueCount > falseCount;
-        var agreeing = verdict ? trueCount : falseCount;
+        var answer = isTie ? successful[0].Answer!.Value : trueCount > falseCount;
+        var majorityCount = successful.Count(r => r.Answer == answer);
 
-        return new ConsistencySummary(verdict, agreeing, successful.Count, isTie, 100.0 * agreeing / successful.Count);
+        return new JudgeItemMetrics(answer, (double)majorityCount / runs.Count, runs.Count, majorityCount, isTie);
     }
 }

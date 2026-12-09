@@ -11,14 +11,10 @@ using Shared;
 using Shared.Interfaces;
 using Shared.Llm;
 using System.ClientModel;
+using System.Diagnostics;
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using OllamaSharp;
-using OllamaSharp.Models;
-using ChatCompletion = OpenAI.Chat.ChatCompletion;
-using ChatCompletionOptions = OpenAI.Chat.ChatCompletionOptions;
 using Traces.Contracts.Features.InternalGetTraceTranscripts;
 
 namespace Judge.Features.JudgeTracesForAxialCode;
@@ -30,28 +26,34 @@ public class JudgeTracesForAxialCodeHandler
 
     private static readonly JsonSerializerOptions LlmJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    // Low but not zero: verdicts stay stable without making the model fully deterministic.
-    private const float JudgeTemperature = 0.1f;
+    // Constrains the model to {"reasoning": string, "result": bool}, both required, in that order. Built once:
+    // building it locks LlmJsonOptions, which fails when parallel runs build it at the same moment.
+    private static readonly ChatResponseFormat JudgeResponseFormat = ChatResponseFormat.ForJsonSchema<JudgeResultJson>(
+        LlmJsonOptions
+    );
 
     private const string OutputFormatInstruction = """
 
-        Respond with exactly one JSON object and nothing after it, giving the verdict first:
-        {"result": true or false, "reasoning": "<your non-empty explanation of the verdict>"}
+        Finish your response with exactly one JSON object and nothing after it:
+        {"reasoning": "<your non-empty explanation of the verdict>", "result": true or false}
         """;
 
     private readonly JudgeDbContext _dbContext;
     private readonly IMediator _mediator;
     private readonly IChatClientBuilder _chatClientBuilder;
+    private readonly JudgeMetricsSettings _settings;
 
     public JudgeTracesForAxialCodeHandler(
         JudgeDbContext dbContext,
         IMediator mediator,
-        IChatClientBuilder chatClientBuilder
+        IChatClientBuilder chatClientBuilder,
+        JudgeMetricsSettings? metricsSettings = null
     )
     {
         _dbContext = dbContext;
         _mediator = mediator;
         _chatClientBuilder = chatClientBuilder;
+        _settings = metricsSettings ?? new JudgeMetricsSettings();
     }
 
     public async ValueTask<Result<JudgeTracesForAxialCodeResponse>> Handle(
@@ -137,7 +139,6 @@ public class JudgeTracesForAxialCodeHandler
                     request.UserId,
                     judge.Content,
                     trace.Transcript,
-                    request.CheckConsistency,
                     cancellationToken
                 );
                 results.Add(
@@ -156,7 +157,6 @@ public class JudgeTracesForAxialCodeHandler
                     request.UserId,
                     judge.Content,
                     rawdata.Output,
-                    request.CheckConsistency,
                     cancellationToken
                 );
                 results.Add(
@@ -225,25 +225,30 @@ public class JudgeTracesForAxialCodeHandler
         return new JudgeTracesForAxialCodeResponse { JudgeCollectionId = judgeCollection.JudgeCollectionId, Results = resultsformatted };
     }
 
+    /// <summary>One judge run: its parsed verdict and reasoning.</summary>
     private sealed record JudgeVerdict
     {
         public required bool Result { get; init; }
         public required string Reasoning { get; init; }
-
-        /// <summary>Probability (0-1) of the chosen verdict, or null when the provider gave no log probabilities.</summary>
-        public double? Confidence { get; init; }
     }
 
-    // The verdict comes before the reasoning, so its token probability (the confidence) reflects the model's
-    // own doubt. Generated after the reasoning, the verdict just follows from it and is always ~100% likely.
-    // The JSON schema keeps this property order.
+    /// <summary>Tokens one or more LLM calls used; zero when the provider reported no usage.</summary>
+    private readonly record struct TokenUsage(long Input, long Output)
+    {
+        public static TokenUsage operator +(TokenUsage a, TokenUsage b) => new(a.Input + b.Input, a.Output + b.Output);
+    }
+
+    /// <summary>One run of an item: its outcome, the tokens it used and how many attempts rate limits cost.</summary>
+    private sealed record JudgeAttempt(Result<JudgeVerdict> Outcome, TokenUsage Usage, int Attempts);
+
+    // The judge reasons first and then gives its answer; the JSON schema keeps this property order.
     private sealed record JudgeResultJson
     {
-        [JsonPropertyName("result")]
-        public required bool Result { get; init; }
-
         [JsonPropertyName("reasoning")]
         public required string Reasoning { get; init; }
+
+        [JsonPropertyName("result")]
+        public required bool Result { get; init; }
     }
 
     private static JudgeVerdict ParseJudgeResponse(string responseText)
@@ -294,14 +299,14 @@ public class JudgeTracesForAxialCodeHandler
     }
 
     /// <summary>
-    /// Judges one trace or raw output, once, or <see cref="JudgeConsistency.Repetitions"/> times when
-    /// <paramref name="checkConsistency"/> is set. TraceId, JudgeTemplateId and JudgingTrace are set by the caller.
+    /// Judges one trace or raw output <see cref="JudgeMetricsSettings.Runs"/> times with the same prompt: the
+    /// majority is the verdict and the runs give the consistency. A random subset of the runs then gives the
+    /// confidence (see <see cref="VerdictConfidence"/>). TraceId, JudgeTemplateId and JudgingTrace are set by the caller.
     /// </summary>
     private async Task<TraceJudgeResultViewModel> JudgeItemAsync(
         Guid userId,
         string judgeInstructions,
         string content,
-        bool checkConsistency,
         CancellationToken cancellationToken
     )
     {
@@ -314,52 +319,141 @@ public class JudgeTracesForAxialCodeHandler
         var chatClient = chatClientResult.Value;
         var prompt = $"{judgeInstructions}\n\nTrace to evaluate:\n{content}\n{OutputFormatInstruction}";
 
-        if (!checkConsistency)
+        // At most MaxConcurrency runs are in flight; for Ollama the server-wide request limit applies on top.
+        var stopwatch = Stopwatch.StartNew();
+        var runs = new JudgeAttempt[_settings.Runs];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, _settings.Runs),
+            new ParallelOptions { MaxDegreeOfParallelism = _settings.MaxConcurrency, CancellationToken = cancellationToken },
+            async (index, token) => runs[index] = await JudgeWithRateLimitRetryAsync(chatClient, prompt, token)
+        );
+        stopwatch.Stop();
+
+        var metrics = JudgeConsistency.AggregateRuns(
+            runs.Select(r => new JudgeRunOutcome(r.Outcome.IsError ? null : r.Outcome.Value.Result)).ToList()
+        );
+        var usage = runs.Aggregate(default(TokenUsage), (sum, run) => sum + run.Usage);
+        Logger.Information(
+            "Judged an item {Runs} times in {Seconds:F1} s: {FailedRuns} failed runs, {RateLimitRetries} rate-limit retries, {InputTokens} input and {OutputTokens} output tokens",
+            _settings.Runs,
+            stopwatch.Elapsed.TotalSeconds,
+            runs.Count(r => r.Outcome.IsError),
+            runs.Sum(r => r.Attempts - 1),
+            usage.Input,
+            usage.Output
+        );
+
+        var runViewModels = runs.Select(ToRunViewModel).ToList();
+        if (metrics.Answer is null)
         {
-            var result = await JudgeOnceAsync(chatClient, prompt, JudgeTemperature, cancellationToken);
-            return result.IsError ? FailedResult(result.ErrorCode!.Value) : SucceededResult(result.Value);
+            return FailedResult(runs[0].Outcome.ErrorCode!.Value) with
+            {
+                NRuns = metrics.Runs,
+                Runs = runViewModels,
+            };
         }
 
-        // The repetitions are started together; the LLM request limit decides how many run at once.
-        // They use the model's default temperature: with the low judging temperature every repetition would
-        // give the same answer, and the consistency score would always be 100.
-        var repetitions = await Task.WhenAll(
-            Enumerable
-                .Range(0, JudgeConsistency.Repetitions)
-                .Select(_ => JudgeOnceAsync(chatClient, prompt, temperature: null, cancellationToken))
-        );
-        var repetitionViewModels = repetitions.Select(ToRepetitionViewModel).ToList();
+        var successfulRuns = runs.Where(r => !r.Outcome.IsError).Select(r => r.Outcome.Value).ToList();
+        var confidence = await MeasureConfidenceAsync(chatClient, prompt, successfulRuns, metrics.Answer.Value, cancellationToken);
 
-        var summary = JudgeConsistency.Summarise(
-            repetitions.Select(r => r.IsError ? (bool?)null : r.Value.Result).ToList()
-        );
-        if (summary is null)
-        {
-            return FailedResult(repetitions[0].ErrorCode!.Value) with { Repetitions = repetitionViewModels };
-        }
-
-        var agreeing = repetitions.Where(r => !r.IsError && r.Value.Result == summary.Verdict).Select(r => r.Value).ToList();
-        var confidences = agreeing.Where(v => v.Confidence is not null).Select(v => v.Confidence!.Value).ToList();
-
-        return SucceededResult(agreeing[0]) with
-        {
-            Confidence = confidences.Count == 0 ? null : confidences.Average(),
-            Consistency = summary.Score,
-            IsTie = summary.IsTie,
-            Repetitions = repetitionViewModels,
-        };
-    }
-
-    private static TraceJudgeResultViewModel SucceededResult(JudgeVerdict verdict) =>
-        new()
+        // The stored reasoning is the first run that gave the majority answer.
+        var representative = successfulRuns.First(r => r.Result == metrics.Answer);
+        return new TraceJudgeResultViewModel
         {
             TraceId = Guid.Empty,
             JudgeTemplateId = Guid.Empty,
             Status = "Success",
-            Verdict = verdict.Result ? "True" : "False",
-            Reasoning = verdict.Reasoning,
-            Confidence = verdict.Confidence,
+            Verdict = metrics.Answer.Value ? "True" : "False",
+            Reasoning = representative.Reasoning,
+            Consistency = metrics.Consistency,
+            Confidence = confidence?.Confidence,
+            ConfidenceRuns = confidence?.ConfidenceRuns,
+            LeakageRate = confidence?.LeakageRate,
+            ConfidenceStd = confidence?.ConfidenceStd,
+            NRuns = metrics.Runs,
+            IsTie = metrics.IsTie,
+            Runs = runViewModels,
         };
+    }
+
+    /// <summary>
+    /// Measures the confidence on a random subset of the judge runs that gave the majority verdict (minority runs get
+    /// no prefill): each run's reasoning, without its conclusion, is continued with "Verdict:" and the next token's
+    /// P(true) is read. Only Ollama can continue an unfinished assistant answer; with other providers the confidence
+    /// is not measured (null).
+    /// </summary>
+    private async Task<ConfidenceMetrics?> MeasureConfidenceAsync(
+        IChatClient chatClient,
+        string prompt,
+        IReadOnlyList<JudgeVerdict> judgeRuns,
+        bool majorityVerdict,
+        CancellationToken cancellationToken
+    )
+    {
+        var ollama = chatClient.GetService<OllamaGuardedChatClient>();
+        if (ollama is null || _settings.ConfidenceRuns == 0)
+        {
+            Logger.Information("Confidence not measured: the LLM provider cannot continue an unfinished answer");
+            return null;
+        }
+
+        var majorityRuns = judgeRuns.Where(r => r.Result == majorityVerdict).ToList();
+        var selected = VerdictConfidence.SelectConfidenceRuns(majorityRuns, _settings.ConfidenceRuns, Random.Shared);
+        var pTrues = new double?[selected.Count];
+        var usage = new TokenUsage[selected.Count];
+        var stopwatch = Stopwatch.StartNew();
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, selected.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = _settings.MaxConcurrency, CancellationToken = cancellationToken },
+            async (index, token) =>
+            {
+                var run = selected[index];
+                var stripped = VerdictConfidence.StripConclusion(run.Reasoning, _settings.ConclusionMarkers);
+                var (userPrompt, assistantPrefix) = VerdictConfidence.BuildPrefillPrompt(prompt, stripped);
+                double? pTrue = null;
+                try
+                {
+                    var continuation = await ollama.ContinueAssistantAsync(
+                        userPrompt,
+                        assistantPrefix,
+                        _settings.TopLogprobs,
+                        token
+                    );
+                    usage[index] = new TokenUsage(continuation.InputTokens, continuation.OutputTokens);
+                    pTrue = VerdictConfidence.PTrueFromTopLogprobs(continuation.Candidates);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Logger.Warning(ex, "Confidence prefill call failed; the run is left out of the confidence");
+                }
+
+                pTrues[index] = pTrue;
+                Logger.Information(
+                    "Confidence prefill: run verdict {RunVerdict}, p_true {PTrue}, p_verdict {PVerdict}, prefill_failed {PrefillFailed}, reasoning ends \"{ReasoningEnd}\"",
+                    run.Result,
+                    pTrue,
+                    pTrue is null ? null : VerdictConfidence.PVerdict(majorityVerdict, pTrue.Value),
+                    pTrue is null,
+                    stripped.Length > 200 ? stripped[^200..] : stripped
+                );
+            }
+        );
+        stopwatch.Stop();
+
+        var metrics = VerdictConfidence.AggregateConfidence(majorityVerdict, pTrues);
+        var total = usage.Aggregate(default(TokenUsage), (sum, u) => sum + u);
+        Logger.Information(
+            "Measured confidence on {PrefillRuns} of {MajorityRuns} majority runs in {Seconds:F1} s ({ValidRuns} valid, leakage {LeakageRate:P0}): {InputTokens} input and {OutputTokens} output tokens",
+            selected.Count,
+            majorityRuns.Count,
+            stopwatch.Elapsed.TotalSeconds,
+            metrics.ConfidenceRuns,
+            metrics.LeakageRate,
+            total.Input,
+            total.Output
+        );
+        return metrics;
+    }
 
     private static TraceJudgeResultViewModel FailedResult(ErrorCode error) =>
         new()
@@ -370,174 +464,92 @@ public class JudgeTracesForAxialCodeHandler
             Error = error.ToString(),
         };
 
-    private static JudgeRepetitionViewModel ToRepetitionViewModel(Result<JudgeVerdict> result) =>
-        result.IsError
-            ? new JudgeRepetitionViewModel { Status = "Error", Error = result.ErrorCode!.Value.ToString() }
-            : new JudgeRepetitionViewModel
-            {
-                Status = "Success",
-                Verdict = result.Value.Result ? "True" : "False",
-                Reasoning = result.Value.Reasoning,
-                Confidence = result.Value.Confidence,
-            };
+    private static JudgeRunViewModel ToRunViewModel(JudgeAttempt run) =>
+        run.Outcome.IsError
+            ? new JudgeRunViewModel { Status = "Error", Error = run.Outcome.ErrorCode!.Value.ToString() }
+            : new JudgeRunViewModel { Status = "Success", Verdict = run.Outcome.Value.Result ? "True" : "False" };
 
-    /// <param name="temperature">Sampling temperature; null keeps the model's default.</param>
-    private static async Task<Result<JudgeVerdict>> JudgeOnceAsync(
+    /// <summary>Runs the judge once, retrying with exponential backoff while the provider answers 429.</summary>
+    private async Task<JudgeAttempt> JudgeWithRateLimitRetryAsync(
         IChatClient chatClient,
         string prompt,
-        float? temperature,
         CancellationToken cancellationToken
     )
     {
-        string? responseText = null;
-        IReadOnlyList<TokenLogprob>? tokens = null;
+        var usage = default(TokenUsage);
+        for (var attempt = 1; ; attempt++)
+        {
+            var (outcome, callUsage) = await JudgeOnceAsync(chatClient, prompt, cancellationToken);
+            usage += callUsage;
+            if (outcome.ErrorCode != ErrorCode.LlmRateLimited || attempt > _settings.MaxRateLimitRetries)
+            {
+                return new JudgeAttempt(outcome, usage, attempt);
+            }
 
-        // First ask for token log probabilities, used to compute the judge's confidence in its verdict.
-        // Ollama only returns them from its generate API, so that call goes to the native client, still
-        // under the shared request limit and timeout when the client is guarded.
+            var delay = RateLimitBackoff(attempt);
+            Logger.Warning(
+                "Judge LLM is rate limited; retrying in {DelayMs} ms (attempt {Attempt} of {MaxAttempts})",
+                delay.TotalMilliseconds,
+                attempt + 1,
+                _settings.MaxRateLimitRetries + 1
+            );
+            await Task.Delay(delay, cancellationToken);
+        }
+    }
+
+    // 1 s, 2 s, 4 s, ... capped at 30 s, plus up to 250 ms of jitter so parallel runs do not retry in lockstep.
+    private static TimeSpan RateLimitBackoff(int attempt) =>
+        TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, attempt - 1)))
+        + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 250));
+
+    private async Task<(Result<JudgeVerdict> Outcome, TokenUsage Usage)> JudgeOnceAsync(
+        IChatClient chatClient,
+        string prompt,
+        CancellationToken cancellationToken
+    )
+    {
+        string responseText;
+        TokenUsage usage;
         try
         {
-            var ollama = chatClient.GetService<OllamaApiClient>();
-            var guard = chatClient.GetService<OllamaGuardedChatClient>();
-            (responseText, tokens) = ollama is null
-                ? await ChatWithLogprobsAsync(chatClient, prompt, temperature, cancellationToken)
-                : guard is null
-                    ? await GenerateWithLogprobsAsync(ollama, prompt, temperature, cancellationToken)
-                    : await guard.RunAsync(
-                        token => GenerateWithLogprobsAsync(ollama, prompt, temperature, token),
-                        cancellationToken
-                    );
+            var response = await chatClient.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, prompt)],
+                CreateChatOptions(),
+                cancellationToken
+            );
+            responseText = response.Text;
+            usage = new TokenUsage(response.Usage?.InputTokenCount ?? 0, response.Usage?.OutputTokenCount ?? 0);
         }
-        catch (Exception ex) when (IsRejectedRequest(ex))
+        catch (Exception ex) when (IsRateLimited(ex))
         {
-            // The provider or model does not accept log probability options: judge without confidence.
-            Logger.Warning(ex, "Judge LLM rejected the log probability request; judging without confidence");
+            return (ErrorCode.LlmRateLimited, default);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.Error(ex, "Error calling judge LLM");
-            return LlmErrors.ToErrorCode(ex);
-        }
-
-        if (responseText is null)
-        {
-            try
-            {
-                var response = await chatClient.GetResponseAsync(
-                    [new ChatMessage(ChatRole.User, prompt)],
-                    CreateChatOptions(temperature),
-                    cancellationToken
-                );
-                responseText = response.Text;
-            }
-            catch (Exception ex)
-            {
-                Logger.Error(ex, "Error calling judge LLM");
-                return LlmErrors.ToErrorCode(ex);
-            }
+            return (LlmErrors.ToErrorCode(ex), default);
         }
 
         try
         {
-            var verdict = ParseJudgeResponse(responseText);
-            var confidence = tokens is { Count: > 0 } ? VerdictConfidence.Compute(tokens, verdict.Result) : null;
-            if (tokens is { Count: > 0 } && confidence is null)
-            {
-                Logger.Warning("Could not locate the verdict token in the judge's log probabilities");
-            }
-
-            return verdict with { Confidence = confidence };
+            return (ParseJudgeResponse(responseText), usage);
         }
         catch (JsonException ex)
         {
             Logger.Error(ex, "Failed to parse judge LLM response: {Response}", responseText);
-            return ErrorCode.LlmError;
+            return (ErrorCode.LlmError, usage);
         }
     }
 
-    // Constrains the model to {"result": bool, "reasoning": string}, both required, in that order.
-    private static ChatOptions CreateChatOptions(float? temperature) =>
-        new()
-        {
-            ResponseFormat = ChatResponseFormat.ForJsonSchema<JudgeResultJson>(LlmJsonOptions),
-            Temperature = temperature,
-        };
+    private ChatOptions CreateChatOptions() =>
+        new() { ResponseFormat = JudgeResponseFormat, Temperature = _settings.Temperature };
 
-    /// <summary>OpenAI-compatible providers accept log probability options on a normal chat call.</summary>
-    private static async Task<(string Text, IReadOnlyList<TokenLogprob>? Tokens)> ChatWithLogprobsAsync(
-        IChatClient chatClient,
-        string prompt,
-        float? temperature,
-        CancellationToken cancellationToken
-    )
-    {
-        var options = CreateChatOptions(temperature);
-        options.RawRepresentationFactory = _ => new ChatCompletionOptions
-        {
-            IncludeLogProbabilities = true,
-            TopLogProbabilityCount = VerdictConfidence.TopAlternativeCount,
-        };
-
-        var response = await chatClient.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, prompt)],
-            options,
-            cancellationToken
-        );
-        var tokens = response.RawRepresentation is ChatCompletion completion
-            ? LogprobAdapters.FromOpenAi(completion)
-            : null;
-        return (response.Text, tokens);
-    }
-
-    /// <summary>
-    /// OllamaSharp only exposes log probabilities on the generate API, so Ollama is called through it
-    /// with the same single prompt and JSON schema as the chat call.
-    /// </summary>
-    private static async Task<(string Text, IReadOnlyList<TokenLogprob>? Tokens)> GenerateWithLogprobsAsync(
-        OllamaApiClient ollama,
-        string prompt,
-        float? temperature,
-        CancellationToken cancellationToken
-    )
-    {
-        var request = new GenerateRequest
-        {
-            Model = ollama.SelectedModel,
-            Prompt = prompt,
-            Format = ((ChatResponseFormatJson)CreateChatOptions(temperature).ResponseFormat!).Schema,
-            Logprobs = true,
-            TopLogprobs = VerdictConfidence.TopAlternativeCount,
-            Options = temperature is null ? null : new RequestOptions { Temperature = temperature },
-        };
-
-        var text = new StringBuilder();
-        var logprobs = new List<OllamaSharp.Models.Logprob>();
-        await foreach (var chunk in ollama.GenerateAsync(request, cancellationToken))
-        {
-            if (chunk is null)
-            {
-                continue;
-            }
-
-            text.Append(chunk.Response);
-            if (chunk.Logprobs is not null)
-            {
-                logprobs.AddRange(chunk.Logprobs);
-            }
-        }
-
-        return (text.ToString(), logprobs.Count > 0 ? LogprobAdapters.FromOllama(logprobs) : null);
-    }
-
-    /// <summary>
-    /// True when the provider refused the request itself (e.g. unsupported log probability options).
-    /// The guarded Ollama client wraps the original error in an <see cref="LlmException"/>.
-    /// </summary>
-    private static bool IsRejectedRequest(Exception ex) =>
+    /// <summary>The provider answered 429 Too Many Requests (the guarded Ollama client wraps it in an LlmException).</summary>
+    private static bool IsRateLimited(Exception ex) =>
         (ex is LlmException { InnerException: { } inner } ? inner : ex) switch
         {
-            ClientResultException { Status: 400 or 422 } => true,
-            HttpRequestException { StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity } => true,
+            ClientResultException { Status: 429 } => true,
+            HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => true,
             _ => false,
         };
 

@@ -62,9 +62,8 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
             var runs = runData
                 .Select(r =>
                 {
-                    var results = GetResults(r.ResultsJson);
-                    var confidences = results.Where(x => x.Confidence is not null).Select(x => x.Confidence!.Value).ToList();
-                    var consistencies = results.Where(x => x.Consistency is not null).Select(x => x.Consistency!.Value).ToList();
+                    var confidences = GetNumbers(r.ResultsJson, nameof(TraceJudgeResultViewModel.Confidence));
+                    var consistencies = GetNumbers(r.ResultsJson, nameof(TraceJudgeResultViewModel.Consistency));
                     return new JudgeRunSummaryViewModel
                     {
                         JudgeRunId = r.JudgeRunId,
@@ -75,9 +74,8 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
                         FalseCount = r.FalseCount,
                         FailedCount = r.FailedCount,
                         AverageConfidence = confidences.Count == 0 ? null : confidences.Average(),
-                        LowConfidenceCount = confidences.Count(c => c < JudgeRunSummaryViewModel.LowConfidenceThreshold),
                         AverageConsistency = consistencies.Count == 0 ? null : consistencies.Average(),
-                        InconsistentCount = consistencies.Count(c => c < 100),
+                        InconsistentCount = consistencies.Count(c => c < 1),
                     };
                 })
                 .ToList();
@@ -102,11 +100,38 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
         }
     }
 
-    private static readonly JsonSerializerOptions CaseInsensitive = new() { PropertyNameCaseInsensitive = true };
+    // Reads one numeric metric from every stored result that has it. Only that property is read, so results
+    // stored by older versions (without the metric, or without other fields) never break the run list.
+    private static List<double> GetNumbers(string resultsJson, string propertyName)
+    {
+        using var document = JsonDocument.Parse(resultsJson);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
 
-    // Older runs have no confidence or consistency fields; those stay null.
-    private static List<TraceJudgeResultViewModel> GetResults(string resultsJson) =>
-        JsonSerializer.Deserialize<List<TraceJudgeResultViewModel>>(resultsJson, CaseInsensitive) ?? [];
+        var numbers = new List<double>();
+        foreach (var result in document.RootElement.EnumerateArray())
+        {
+            if (result.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            foreach (var property in result.EnumerateObject())
+            {
+                if (
+                    property.Name.Equals(propertyName, StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind == JsonValueKind.Number
+                )
+                {
+                    numbers.Add(property.Value.GetDouble());
+                }
+            }
+        }
+
+        return numbers;
+    }
 
     private static Guid? GetJudgeTemplateId(string resultsJson)
     {

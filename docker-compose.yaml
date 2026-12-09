@@ -24,6 +24,12 @@ services:
       AI__Ollama__TimeoutSeconds: ${OLLAMA_TIMEOUT_SECONDS:-600}
       AI__Ollama__MaxConcurrentRequests: ${OLLAMA_MAX_CONCURRENT_REQUESTS:-1}
       AI__Ollama__ContextLength: ${OLLAMA_CONTEXT_LENGTH:-16384}
+      # Judge metrics: every item is judged JUDGE_RUNS times (verdict and consistency); JUDGE_CONFIDENCE_RUNS of the
+      # runs that agree with the verdict get a short prefill call that measures the confidence
+      Judge__Metrics__Runs: ${JUDGE_RUNS:-100}
+      Judge__Metrics__ConfidenceRuns: ${JUDGE_CONFIDENCE_RUNS:-20}
+      Judge__Metrics__MaxConcurrency: ${JUDGE_MAX_CONCURRENCY:-4}
+      Judge__Metrics__TopLogprobs: ${JUDGE_TOP_LOGPROBS:-20}
       Cors__AllowedOrigins: http://localhost:3000
     extra_hosts:
       # Docker Desktop resolves host.docker.internal by itself; Linux Docker needs this mapping.

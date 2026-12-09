@@ -5,59 +5,76 @@ namespace Judge.Tests.Features.JudgeTracesForAxialCode;
 
 public class JudgeConsistencyTests
 {
-    // t = true, f = false, x = failed repetition
-    private static List<bool?> Verdicts(string pattern) =>
+    // t = true, f = false, x = failed run
+    private static List<JudgeRunOutcome> Runs(string pattern) =>
         pattern
             .Select(c =>
                 c switch
                 {
-                    't' => true,
-                    'f' => (bool?)false,
-                    _ => null,
+                    't' => new JudgeRunOutcome(true),
+                    'f' => new JudgeRunOutcome(false),
+                    _ => new JudgeRunOutcome(null),
                 }
             )
             .ToList();
 
     [Theory]
-    [InlineData("ttttt", true, 5, 5, 100)]
-    [InlineData("fffff", false, 5, 5, 100)] // the same answer every time, whichever it is
-    [InlineData("ttttf", true, 4, 5, 80)]
-    [InlineData("fftff", false, 4, 5, 80)]
-    [InlineData("tftft", true, 3, 5, 60)]
-    [InlineData("tttxx", true, 3, 3, 100)] // failed repetitions are left out
-    [InlineData("ttfxx", true, 2, 3, 66.666666666666671)]
-    public void ScoresTheShareThatAgreesWithTheMajority(
-        string pattern,
-        bool verdict,
-        int agreeing,
-        int successful,
-        double score
-    )
+    [InlineData("ttttt", true, 1.0)]
+    [InlineData("fffff", false, 1.0)] // the same answer every time, whichever it is
+    [InlineData("ttttf", true, 0.8)]
+    [InlineData("fftff", false, 0.8)]
+    [InlineData("tftft", true, 0.6)]
+    public void ConsistencyIsTheShareOfRunsThatGaveTheMajorityAnswer(string pattern, bool answer, double consistency)
     {
-        var summary = JudgeConsistency.Summarise(Verdicts(pattern))!;
+        var metrics = JudgeConsistency.AggregateRuns(Runs(pattern));
 
-        summary.Verdict.ShouldBe(verdict);
-        summary.Agreeing.ShouldBe(agreeing);
-        summary.Successful.ShouldBe(successful);
-        summary.IsTie.ShouldBeFalse();
-        summary.Score.ShouldBe(score, 1e-9);
+        metrics.Answer.ShouldBe(answer);
+        metrics.Consistency.ShouldBe(consistency, 1e-12);
+        metrics.Runs.ShouldBe(pattern.Length);
+        metrics.IsTie.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void FailedRunsCountAsNotAgreeing()
+    {
+        // 3 of 5 runs gave the majority answer: 0.6, not 3 of the 3 successful runs.
+        var metrics = JudgeConsistency.AggregateRuns(Runs("tttxx"));
+
+        metrics.Answer.ShouldBe(true);
+        metrics.MajorityCount.ShouldBe(3);
+        metrics.Consistency.ShouldBe(0.6, 1e-12);
+    }
+
+    [Fact]
+    public void ScalesToOneHundredRuns()
+    {
+        var metrics = JudgeConsistency.AggregateRuns(Runs(new string('t', 97) + new string('f', 3)));
+
+        metrics.Consistency.ShouldBe(0.97, 1e-12);
+        metrics.Runs.ShouldBe(100);
     }
 
     [Theory]
     [InlineData("tfftx", true)]
     [InlineData("ftxtf", false)]
-    public void ATieScores50AndTakesTheFirstVerdict(string pattern, bool firstVerdict)
+    [InlineData("xxtfft", true)]
+    public void ATieIsBrokenByTheEarliestSuccessfulRun(string pattern, bool earliestAnswer)
     {
-        var summary = JudgeConsistency.Summarise(Verdicts(pattern))!;
+        var metrics = JudgeConsistency.AggregateRuns(Runs(pattern));
 
-        summary.IsTie.ShouldBeTrue();
-        summary.Verdict.ShouldBe(firstVerdict);
-        summary.Score.ShouldBe(50);
+        metrics.IsTie.ShouldBeTrue();
+        metrics.Answer.ShouldBe(earliestAnswer);
+        metrics.MajorityCount.ShouldBe(2);
+        metrics.Consistency.ShouldBe(2.0 / pattern.Length, 1e-12);
     }
 
     [Fact]
-    public void WhenEveryRepetitionFailed_ReturnNull()
+    public void WhenEveryRunFailed_ThereIsNoAnswer()
     {
-        JudgeConsistency.Summarise(Verdicts("xxxxx")).ShouldBeNull();
+        var metrics = JudgeConsistency.AggregateRuns(Runs("xxxxx"));
+
+        metrics.Answer.ShouldBeNull();
+        metrics.Consistency.ShouldBe(0);
+        metrics.Runs.ShouldBe(5);
     }
 }

@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { AlertDialog, Badge, Box, Button, Card, Code, Flex, Text } from '@radix-ui/themes';
 import { ChevronRight, Trash2, MessageSquare } from 'lucide-react';
 import {
-  confidenceColor,
+  CONFIDENCE_TOOLTIP,
   consistencyColor,
   formatConfidence,
   formatConsistency,
   formatDate,
-  hasConfidence,
+  hasValue,
   statsFromCounts,
   type JudgeRunListItem,
 } from '../hooks/judgeUtils';
@@ -89,17 +89,7 @@ export default function JudgeRunCard({ run, onSelect, onDelete, onFeedback }: Pr
                     {stats.failedCount} failed
                   </Badge>
                 )}
-                {hasConfidence(run.averageConfidence) && (
-                  <Badge
-                    color={confidenceColor(run.averageConfidence)}
-                    variant="soft"
-                    size="2"
-                    title="Average probability the judge gave to its verdicts"
-                  >
-                    {formatConfidence(run.averageConfidence)} confidence
-                  </Badge>
-                )}
-                {hasConfidence(run.averageConsistency) && (
+                {hasValue(run.averageConsistency) && (
                   <Badge
                     color={consistencyColor(run.averageConsistency)}
                     variant="soft"
@@ -107,6 +97,11 @@ export default function JudgeRunCard({ run, onSelect, onDelete, onFeedback }: Pr
                     title="Average share of repeated judgements that gave the same verdict"
                   >
                     {formatConsistency(run.averageConsistency)} consistent
+                  </Badge>
+                )}
+                {hasValue(run.averageConfidence) && (
+                  <Badge color="gray" variant="soft" size="2" title={CONFIDENCE_TOOLTIP}>
+                    {formatConfidence(run.averageConfidence)} confidence
                   </Badge>
                 )}
                 <ChevronRight size={18} />

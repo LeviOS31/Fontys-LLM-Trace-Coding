@@ -8,14 +8,14 @@ using Shouldly;
 
 namespace Judge.Tests.Features.ListJudgeRun;
 
-public class ListJudgeRunsConfidenceTests
+public class ListJudgeRunsMetricsTests
 {
     private static readonly Guid CollectionId = Guid.NewGuid();
 
     private static TraceJudgeResultViewModel Result(
-        double? confidence,
         string status = "Success",
-        double? consistency = null
+        double? consistency = null,
+        double? confidence = null
     ) =>
         new()
         {
@@ -67,21 +67,18 @@ public class ListJudgeRunsConfidenceTests
     [Fact]
     public async Task AveragesConfidenceOverResultsThatHaveOne()
     {
-        var response = await ListAsync(Result(0.9), Result(0.5), Result(null), Result(null, status: "Error"));
+        var response = await ListAsync(Result(confidence: 0.9), Result(confidence: 0.6), Result());
 
-        var run = response.JudgeRuns.Single();
-        run.AverageConfidence!.Value.ShouldBe(0.7, 1e-9);
-        run.LowConfidenceCount.ShouldBe(1);
+        response.JudgeRuns.Single().AverageConfidence!.Value.ShouldBe(0.75, 1e-9);
     }
 
     [Fact]
-    public async Task WhenNoResultHasConfidence_ReturnNullAverage()
+    public async Task WhenNoResultHasMetrics_ReturnNullAverages()
     {
-        var response = await ListAsync(Result(null), Result(null));
+        var response = await ListAsync(Result(), Result());
 
         var run = response.JudgeRuns.Single();
         run.AverageConfidence.ShouldBeNull();
-        run.LowConfidenceCount.ShouldBe(0);
         run.AverageConsistency.ShouldBeNull();
         run.InconsistentCount.ShouldBe(0);
     }
@@ -90,14 +87,45 @@ public class ListJudgeRunsConfidenceTests
     public async Task AveragesConsistencyAndCountsInconsistentResults()
     {
         var response = await ListAsync(
-            Result(null, consistency: 100),
-            Result(null, consistency: 80),
-            Result(null, consistency: 60),
-            Result(null, status: "Error")
+            Result(consistency: 1),
+            Result(consistency: 0.8),
+            Result(consistency: 0.6),
+            Result(status: "Error")
         );
 
         var run = response.JudgeRuns.Single();
-        run.AverageConsistency!.Value.ShouldBe(80, 1e-9);
+        run.AverageConsistency!.Value.ShouldBe(0.8, 1e-9);
         run.InconsistentCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ResultsStoredWithoutMetricsOrOtherFields_DoNotBreakTheList()
+    {
+        // Older runs stored only some fields; the list must still load.
+        var context = new JudgeDbContext(
+            new DbContextOptionsBuilder<JudgeDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options
+        );
+        context.JudgeRuns.Add(
+            new JudgeRun
+            {
+                JudgeRunId = Guid.NewGuid(),
+                JudgeCollectionId = CollectionId,
+                ResultsJson = $"[{{\"JudgeTemplateId\":\"{Guid.NewGuid()}\"}}]",
+                CreatedAt = DateTimeOffset.UtcNow,
+                TotalCount = 1,
+                TrueCount = 0,
+                FalseCount = 0,
+                FailedCount = 0,
+            }
+        );
+        await context.SaveChangesAsync();
+
+        var result = await new ListJudgeRunsHandler(context).Handle(
+            new ListJudgeRunsRequest { JudgeCollectionId = CollectionId, UserId = Guid.NewGuid() },
+            CancellationToken.None
+        );
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value!.JudgeRuns.Single().AverageConfidence.ShouldBeNull();
     }
 }

@@ -6,8 +6,7 @@ import {
   formatConsistency,
   formatDate,
   formatPercent,
-  hasConfidence,
-  LOW_CONFIDENCE,
+  hasValue,
   statsFromCounts,
   type JudgeResult,
   type JudgeRunListItem,
@@ -40,10 +39,10 @@ export default function JudgeRunDetails({
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
 
   const stats = statsFromCounts(run);
-  const showConfidence = hasConfidence(run.averageConfidence);
-  const showConsistency = hasConfidence(run.averageConsistency);
-  // 4 base stats plus 2 per metric: 6 stats fit 3 columns, 4 or 8 fit 4.
-  const statCount = 4 + (showConfidence ? 2 : 0) + (showConsistency ? 2 : 0);
+  const showConfidence = hasValue(run.averageConfidence);
+  const showConsistency = hasValue(run.averageConsistency);
+  // 4 base stats, 2 for consistency and 1 for confidence: 6 stats fit 3 columns, otherwise 4.
+  const statCount = 4 + (showConsistency ? 2 : 0) + (showConfidence ? 1 : 0);
   const rawJson = JSON.stringify({ judgeRunId: run.judgeRunId, results }, null, 2);
 
   const copyJson = async () => {
@@ -82,7 +81,7 @@ export default function JudgeRunDetails({
       <Box>
         <SectionHead title="Summary" />
         <Card>
-          <Grid columns={{ initial: '2', sm: statCount % 4 === 0 ? '4' : '3' }} gap="4">
+          <Grid columns={{ initial: '2', sm: statCount % 3 === 0 ? '3' : '4' }} gap="4">
             <SummaryStat label="Results" value={stats.total} />
             <SummaryStat
               label="Verdict true"
@@ -93,18 +92,6 @@ export default function JudgeRunDetails({
               value={`${stats.falseCount} (${formatPercent(stats.falseRate)})`}
             />
             <SummaryStat label="Failed" value={stats.failedCount} />
-            {showConfidence && (
-              <>
-                <SummaryStat
-                  label="Average confidence"
-                  value={formatConfidence(run.averageConfidence!)}
-                />
-                <SummaryStat
-                  label={`Low confidence (<${formatConfidence(LOW_CONFIDENCE)})`}
-                  value={run.lowConfidenceCount ?? 0}
-                />
-              </>
-            )}
             {showConsistency && (
               <>
                 <SummaryStat
@@ -113,6 +100,9 @@ export default function JudgeRunDetails({
                 />
                 <SummaryStat label="Inconsistent results" value={run.inconsistentCount ?? 0} />
               </>
+            )}
+            {showConfidence && (
+              <SummaryStat label="Average confidence" value={formatConfidence(run.averageConfidence!)} />
             )}
           </Grid>
         </Card>

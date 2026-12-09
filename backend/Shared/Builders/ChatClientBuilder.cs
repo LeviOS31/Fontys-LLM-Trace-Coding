@@ -79,7 +79,12 @@ public class ChatClientBuilder : IChatClientBuilder
         httpClient.BaseAddress = _endpoint;
 
         // Native Ollama API, no API key: a self-hosted server is reached directly or through an SSH tunnel.
-        return new OllamaGuardedChatClient(new OllamaApiClient(httpClient, _model!), _ollamaSettings, _ollamaLimiter);
+        return new OllamaGuardedChatClient(
+            new OllamaApiClient(httpClient, _model!),
+            _ollamaSettings,
+            _ollamaLimiter,
+            httpClient
+        );
     }
 
     private Result<IChatClient> BuildOpenAiCompatibleClient(string clientName)

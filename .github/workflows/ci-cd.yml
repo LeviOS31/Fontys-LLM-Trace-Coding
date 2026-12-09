@@ -400,8 +400,6 @@ jobs:
           context: ./frontend/webapp
           file: ./frontend/webapp/Dockerfile
           push: false
-          build-args: |
-            VITE_API_URL=http://localhost:8080
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 

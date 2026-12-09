@@ -125,6 +125,7 @@ jobs:
     timeout-minutes: 10
     env:
       CYPRESS_INSTALL_BINARY: "0"
+      VITE_API_URL: "http://localhost:5248"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -150,6 +151,7 @@ jobs:
     timeout-minutes: 10
     env:
       CYPRESS_INSTALL_BINARY: "0"
+      VITE_API_URL: "http://localhost:5248"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -177,6 +179,7 @@ jobs:
       [frontend-lint-typecheck, frontend-unit-component, frontend-integration]
     env:
       CYPRESS_INSTALL_BINARY: "0"
+      VITE_API_URL: "http://localhost:5248"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

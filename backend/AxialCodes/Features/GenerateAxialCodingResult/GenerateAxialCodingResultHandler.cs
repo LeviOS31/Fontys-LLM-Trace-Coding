@@ -9,11 +9,14 @@ using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Serilog;
+using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Builders;
 using Shared.Interfaces;
 using Shared.Llm;
+using Shared.Models;
+using Shared.Services;
 using Traces.Contracts.Features.GetTrace;
 using Traces.Contracts.Features.GetVersionOpencode;
 
@@ -21,7 +24,8 @@ namespace AxialCodes.Features.GenerateAxialCodingResult;
 
 public class GenerateAxialCodingResultHandler
     : IRequestHandler<GenerateAxialCodingResultRequest, Result<GenerateAxialCodingResultResponse>>,
-        IRequestHandler<GenerateNegativeExampleRequest, Result<GenerateNegativeExampleResponse>>
+        IRequestHandler<GenerateNegativeExampleRequest, Result<GenerateNegativeExampleResponse>>,
+        IRequestHandler<FindAxialCodeExamplesRequest, Result<FindAxialCodeExamplesResponse>>
 {
     private static readonly ILogger Logger = Log.ForContext<GenerateAxialCodingResultHandler>();
 
@@ -94,6 +98,19 @@ public class GenerateAxialCodingResultHandler
         {
             return ErrorCode.NoOpenCodes;
         }
+        var safetyReviewEnabledResult = await _mediator.Send(
+            new GetOutputSafetyReviewEnabledQuery
+            {
+                ProjectId = request.ProjectId,
+                UserId = request.UserId,
+            },
+            cancellationToken
+        );
+        if (safetyReviewEnabledResult.IsError)
+        {
+            return safetyReviewEnabledResult.ErrorCode!.Value;
+        }
+
         // LLM call -> create axial codes
         Result<IEnumerable<AxialCode>> axialCodeGenerationResult;
         if (string.IsNullOrWhiteSpace(request.Feedback) || request.AxialCodes == null || !request.AxialCodes.Any())
@@ -121,6 +138,29 @@ public class GenerateAxialCodingResultHandler
         if (axialCodeGenerationResult.IsError)
         {
             return axialCodeGenerationResult.ErrorCode!;
+        }
+        OutputSafetyReview? safetyReview = null;
+        if (safetyReviewEnabledResult.Value)
+        {
+            var chatClientResult = await GetChatClientAsync(request.UserId, cancellationToken);
+            safetyReview = chatClientResult.IsError
+                ? OutputSafetyReview.Unavailable
+                : await LlmOutputSafetyReviewer.ReviewAsync(
+                    chatClientResult.Value,
+                    JsonSerializer.Serialize(
+                        axialCodeGenerationResult.Value.Select(code => new
+                        {
+                            code.Label,
+                            code.Description,
+                            code.Rationale,
+                            code.JudgeGuidelines,
+                            code.PositiveExampleReasoning,
+                            code.NegativeExampleReasoning,
+                            Justifications = code.OpenCodeJustifications.Select(justification => justification.Justification),
+                        })
+                    ),
+                    cancellationToken
+                );
         }
         // Save axial codes to db as result
         var axialCodingResult = new AxialCodingResult
@@ -177,6 +217,7 @@ public class GenerateAxialCodingResultHandler
                     Justification = j.Justification,
                 }),
             }),
+            SafetyReview = safetyReview,
         };
     }
 
@@ -249,6 +290,154 @@ public class GenerateAxialCodingResultHandler
             Logger.Warning(ex, "Could not parse generated negative example");
             return ErrorCode.LlmError;
         }
+    }
+
+    public async ValueTask<Result<FindAxialCodeExamplesResponse>> Handle(
+    FindAxialCodeExamplesRequest request,
+    CancellationToken cancellationToken
+)
+    {
+        // Permission + version validation, and the open codes used to build the negative pool
+        var openCodesResult = await _mediator.Send(
+            new GetVersionOpencodeQuery
+            {
+                ProjectId = request.ProjectId,
+                ProjectVersionId = request.ProjectVersionId,
+                UserId = request.UserId,
+            },
+            cancellationToken
+        );
+        if (openCodesResult.IsError)
+        {
+            return openCodesResult.ErrorCode!;
+        }
+
+        AxialCode? entity;
+        try
+        {
+            // Works for the active result and for an inactive (draft) one.
+            var result = await _dbContext
+                .AxialCodingResults.Include(r => r.AxialCodes)
+                .ThenInclude(c => c.OpenCodeJustifications)
+                .Where(r =>
+                    r.ProjectVersionId == request.ProjectVersionId
+                    && r.AxialCodes.Any(c => c.AxialCodeId == request.AxialCodeId)
+                )
+                .FirstOrDefaultAsync(cancellationToken);
+            entity = result?.AxialCodes.FirstOrDefault(c => c.AxialCodeId == request.AxialCodeId);
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException)
+        {
+            Logger.Error(ex, "Error loading axial code {AxialCodeId}", request.AxialCodeId);
+            return ErrorCode.DatabaseError;
+        }
+        if (entity == null)
+        {
+            return ErrorCode.InvalidRequest;
+        }
+
+        var traceCache = new Dictionary<Guid, IReadOnlyList<TraceMessage>?>();
+
+        // Positive: an excerpt of one of the code's own traces, with that trace's open code as reasoning.
+        var openCodeByTrace = openCodesResult
+            .Value.Opencodes.Where(o => !string.IsNullOrWhiteSpace(o.OpenCode))
+            .GroupBy(o => o.TraceId)
+            .ToDictionary(g => g.Key, g => g.First().OpenCode!.Trim());
+
+        var positive = await FindPositiveExcerptAsync(
+            request.UserId,
+            request.ProjectId,
+            request.ProjectVersionId,
+            entity,
+            openCodeByTrace,
+            traceCache,
+            cancellationToken
+        );
+
+        // Negative: a likely near-miss from the other open codes. The user accepts it in the UI.
+        var mapping = BuildOpenCodeMapping(openCodesResult.Value.Opencodes, out var openCodesPayload);
+        var idByTrace = mapping.ToDictionary(kvp => kvp.Value, kvp => kvp.Key);
+        var ownIds = entity
+            .TraceIds.Where(idByTrace.ContainsKey)
+            .Select(traceId => idByTrace[traceId])
+            .Distinct()
+            .ToList();
+
+        var candidate = new AxialCodeLlmItem
+        {
+            Label = entity.Label,
+            Description = entity.Description,
+            Rationale = entity.Rationale ?? string.Empty,
+            JudgeGuidelines = entity.JudgeGuidelines ?? string.Empty,
+            PositiveExampleOpenCodeId = ownIds.FirstOrDefault(),
+            OpenCodeIds = ownIds,
+            Evidence = [],
+        };
+
+        var negative = await FindRealNegativeAsync(
+            request.UserId,
+            request.ProjectId,
+            request.ProjectVersionId,
+            candidate,
+            openCodesPayload,
+            mapping,
+            traceCache,
+            cancellationToken
+        );
+
+        return new FindAxialCodeExamplesResponse
+        {
+            Positive = positive == null
+                ? null
+                : new ExampleSuggestion { Trace = positive.Trace, Reasoning = positive.Reasoning },
+            // Reasoning stays empty on purpose: the user writes it to accept the example.
+            Negative = negative == null
+                ? null
+                : new ExampleSuggestion { Trace = negative.Trace, Reasoning = string.Empty },
+        };
+    }
+
+    // An excerpt of one of the axial code's own traces. The code already claims this trace,
+    // so it is not judged. The reasoning is the code's justification for that trace, if it has one.
+    // An excerpt of one of the axial code's own traces. The code already claims this trace,
+    // so it is not judged. The reasoning is the open code written for that trace.
+    private async Task<ExampleResult?> FindPositiveExcerptAsync(
+        Guid userId,
+        Guid projectId,
+        Guid projectVersionId,
+        AxialCode axialCode,
+        IReadOnlyDictionary<Guid, string> openCodeByTrace,
+        Dictionary<Guid, IReadOnlyList<TraceMessage>?> traceCache,
+        CancellationToken cancellationToken
+    )
+    {
+        // Random order so "Find new examples" can return a different trace.
+        foreach (var traceId in axialCode.TraceIds.OrderBy(_ => Random.Shared.Next()))
+        {
+            var messages = await LoadTraceMessagesCachedAsync(
+                traceCache,
+                userId,
+                projectId,
+                projectVersionId,
+                traceId,
+                cancellationToken
+            );
+            if (messages == null)
+            {
+                continue;
+            }
+
+            var excerpt = BuildExcerptExample(messages);
+            if (excerpt == null)
+            {
+                continue;
+            }
+
+            var openCode = openCodeByTrace.GetValueOrDefault(traceId) ?? string.Empty;
+            return excerpt with { Reasoning = Truncate(openCode, AxialCode.MaxExampleReasoningLength) };
+        }
+
+        return null;
     }
 
     // Axial coding
@@ -466,11 +655,11 @@ public class GenerateAxialCodingResultHandler
         }
 
         var verificationResult = await VerifyAxialCodesAsync(
-    userId,
-    candidates,
-    openCodesPayload,
-    cancellationToken
-);
+            userId,
+            candidates,
+            openCodesPayload,
+            cancellationToken
+        );
         if (verificationResult.IsError)
         {
             return verificationResult.ErrorCode!;
@@ -483,37 +672,12 @@ public class GenerateAxialCodingResultHandler
             return ErrorCode.LlmError;
         }
 
-        // Examples are only searched for codes that passed the audit.
-        var traceCache = new Dictionary<Guid, IReadOnlyList<TraceMessage>?>();
-        var positives = await FindPositiveExamplesAsync(
-            userId,
-            projectId,
-            projectVersionId,
-            candidates,
-            supported,
-            mapping,
-            traceCache,
-            cancellationToken
-        );
-
-        // Sequential on purpose: every LLM call reads the config through a scoped DbContext,
-        // which does not allow concurrent use.
         var acceptedAxialCodes = new List<AxialCode>();
+
         foreach (var index in supported.OrderBy(i => i))
         {
             var candidate = candidates[index];
-            var positive = positives.GetValueOrDefault(index);
-            var negative = await FindRealNegativeAsync(
-                userId,
-                projectId,
-                projectVersionId,
-                candidate,
-                openCodesPayload,
-                mapping,
-                traceCache,
-                cancellationToken
-            );
-            acceptedAxialCodes.Add(BuildAxialCode(candidate, mapping, positive, negative));
+            acceptedAxialCodes.Add(BuildAxialCode(candidate, mapping));
         }
 
         return Result.Success<IEnumerable<AxialCode>>(acceptedAxialCodes);
@@ -521,12 +685,11 @@ public class GenerateAxialCodingResultHandler
 
     private static AxialCode BuildAxialCode(
         AxialCodeLlmItem candidate,
-        Dictionary<int, Guid> mapping,
-        ExampleResult? positive,
-        ExampleResult? negative
+        Dictionary<int, Guid> mapping
     )
     {
         var axialCodeId = Guid.NewGuid();
+
         return new AxialCode
         {
             AxialCodeId = axialCodeId,
@@ -534,12 +697,14 @@ public class GenerateAxialCodingResultHandler
             Description = candidate.Description.Trim(),
             Rationale = candidate.Rationale.Trim(),
             JudgeGuidelines = candidate.JudgeGuidelines.Trim(),
-            PositiveExampleTrace = positive?.Trace,
-            PositiveExampleReasoning = positive?.Reasoning,
-            NegativeExampleTrace = negative?.Trace,
+
+            PositiveExampleTrace = null,
+            PositiveExampleReasoning = null,
+            NegativeExampleTrace = null,
             NegativeExampleReasoning = null,
+
             TraceIds = candidate.OpenCodeIds.Select(id => mapping[id]).Distinct().ToArray(),
-            // Open codes are keyed by trace; keep one justification per open code.
+
             OpenCodeJustifications = candidate
                 .Evidence.Select(evidence => new AxialCodeOpenCodeJustification
                 {
@@ -550,6 +715,7 @@ public class GenerateAxialCodingResultHandler
                 })
                 .DistinctBy(justification => justification.TraceId)
                 .ToList(),
+
             AxialCodingResultId = Guid.Empty,
             AxialCodingResult = null,
         };
@@ -689,11 +855,11 @@ public class GenerateAxialCodingResultHandler
     }
 
     private async Task<Result<HashSet<int>>> VerifyAxialCodesAsync(
-    Guid userId,
-    IReadOnlyList<AxialCodeLlmItem> axialCodes,
-    List<OpenCodeLlmItem> openCodes,
-    CancellationToken cancellationToken
-)
+        Guid userId,
+        IReadOnlyList<AxialCodeLlmItem> axialCodes,
+        List<OpenCodeLlmItem> openCodes,
+        CancellationToken cancellationToken
+    )
     {
         var candidates = axialCodes
             .Select(
@@ -877,6 +1043,7 @@ public class GenerateAxialCodingResultHandler
             .ThenBy(item => item.code.OpenCodeId)
             .Take(MaxNegativeAttempts)
             .Select(item => item.code)
+            .OrderBy(_ => Random.Shared.Next())
             .ToList();
 
         foreach (var other in pool)
@@ -951,13 +1118,13 @@ public class GenerateAxialCodingResultHandler
     }
 
     private async Task<IReadOnlyList<TraceMessage>?> LoadTraceMessagesCachedAsync(
-    Dictionary<Guid, IReadOnlyList<TraceMessage>?> cache,
-    Guid userId,
-    Guid projectId,
-    Guid projectVersionId,
-    Guid traceId,
-    CancellationToken cancellationToken
-)
+        Dictionary<Guid, IReadOnlyList<TraceMessage>?> cache,
+        Guid userId,
+        Guid projectId,
+        Guid projectVersionId,
+        Guid traceId,
+        CancellationToken cancellationToken
+    )
     {
         if (cache.TryGetValue(traceId, out var cached))
         {

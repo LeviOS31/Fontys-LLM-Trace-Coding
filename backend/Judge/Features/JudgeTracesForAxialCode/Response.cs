@@ -1,3 +1,5 @@
+using Shared.Models;
+
 namespace Judge.Features.JudgeTracesForAxialCode;
 
 public record JudgeTracesForAxialCodeResponse
@@ -6,7 +8,7 @@ public record JudgeTracesForAxialCodeResponse
     public required IEnumerable<IEnumerable<TraceJudgeResultViewModel>> Results { get; init; }
 }
 
-/// <summary>One judged item: the majority answer of all its runs, with the consistency and entropy metrics.</summary>
+/// <summary>One judged item: the majority answer of all its runs, with the consistency and confidence metrics.</summary>
 public record TraceJudgeResultViewModel
 {
     public required Guid TraceId { get; init; }
@@ -47,6 +49,9 @@ public record TraceJudgeResultViewModel
 
     /// <summary>Every run's outcome, in order; null for results judged before runs were stored.</summary>
     public List<JudgeRunViewModel>? Runs { get; init; }
+
+    /// <summary>Safety review of the judge output (once per item, on the stored reasoning); null when it is off.</summary>
+    public OutputSafetyReview? SafetyReview { get; init; }
 }
 
 /// <summary>One run of the judge on an item. Its reasoning is not stored to keep a 100-run result small.</summary>

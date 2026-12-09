@@ -1,3 +1,3 @@
-namespace JudgeTemplates.Contracts.Features.DeleteJudgeTemplatesOfAxialCodes;
+﻿namespace JudgeTemplates.Contracts.Features.DeleteJudgeTemplatesOfAxialCodes;
 
 public record DeleteJudgeTemplatesOfAxialCodesResponse;

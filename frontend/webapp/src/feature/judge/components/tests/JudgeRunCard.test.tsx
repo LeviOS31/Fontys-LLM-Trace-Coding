@@ -49,6 +49,11 @@ describe('JudgeRunCard', () => {
     expect(screen.getByText('1 false')).toBeInTheDocument();
   });
 
+  it('shows the template version for all runs', () => {
+    renderCard({ templateVersionNumber: 3 });
+    expect(screen.getByText('Template v3')).toBeInTheDocument();
+  });
+
   it('uses the singular "result" for a single result', () => {
     renderCard({ totalCount: 1, trueCount: 1, falseCount: 0 });
     expect(screen.getByText('1 result')).toBeInTheDocument();

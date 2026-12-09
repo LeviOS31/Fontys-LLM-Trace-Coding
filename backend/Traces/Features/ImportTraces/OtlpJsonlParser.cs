@@ -134,6 +134,7 @@ public class OtlpJsonlParser
     private static IEnumerable<TracesData> MergeTracesById(IEnumerable<TracesData> input)
     {
         var tracesById = new Dictionary<string, TracesData>(StringComparer.OrdinalIgnoreCase);
+        var spanIdsByTraceId = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var traceData in input)
         {
@@ -155,6 +156,13 @@ public class OtlpJsonlParser
 
                             mergedTrace.ResourceSpans.Add(mergedResourceSpans);
                             tracesById.Add(traceId, mergedTrace);
+                            spanIdsByTraceId.Add(traceId, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                        }
+
+                        var spanId = Convert.ToHexString(span.SpanId.Span);
+                        if (!spanIdsByTraceId[traceId].Add(spanId))
+                        {
+                            continue;
                         }
 
                         var mergedScopeSpans = new ScopeSpans

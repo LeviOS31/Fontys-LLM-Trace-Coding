@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AxialCode } from '../../../../shared/types/axialCode';
 import { generateNegativeExampleDraft } from '../../../../shared/api/axialCode';
@@ -24,14 +24,11 @@ describe('NegativeExampleReview', () => {
     vi.mocked(generateNegativeExampleDraft).mockReset();
   });
 
-  it('generates a replacement immediately when the user rejects a real trace', async () => {
-    vi.mocked(generateNegativeExampleDraft).mockResolvedValue({
-      trace: 'User: Explain it\nAssistant: Here is one vague sentence.',
-      reasoning: 'The answer is relevant but lacks the requested structure.',
-    });
+  it('lets the user accept a suggested real trace and add its reasoning', () => {
     const onComplete = vi.fn();
     render(
       <NegativeExampleReview
+        mode="create"
         projectId="project-1"
         projectVersionId="version-1"
         axialCodes={[realCandidate]}
@@ -40,39 +37,35 @@ describe('NegativeExampleReview', () => {
       />
     );
 
-    expect(screen.getByRole('heading', { name: 'Approve a negative example' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Plan' })).toBeInTheDocument();
+    expect(screen.getByText('Suggested real trace')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Clear formatting' })).toBeInTheDocument();
     expect(
       screen.queryByText('Mark false when the response is unstructured.')
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reject trace and generate replacement' }));
-
-    expect(await screen.findByText('Generated example draft')).toBeInTheDocument();
-    expect(generateNegativeExampleDraft).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Use this example' }));
+    expect(generateNegativeExampleDraft).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole('textbox', { name: 'Negative example reasoning' }), {
-      target: { value: 'The answer is relevant, but it does not use headings or bullets.' },
+      target: { value: 'The answer is relevant but lacks the requested structure.' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Approve example and finish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
 
-    await waitFor(() => {
-      expect(onComplete).toHaveBeenCalledWith([
-        expect.objectContaining({
-          negativeExampleTrace: 'User: Explain it\nAssistant: Here is one vague sentence.',
-          negativeExampleReasoning:
-            'The answer is relevant, but it does not use headings or bullets.',
-        }),
-      ]);
-    });
+    expect(onComplete).toHaveBeenCalledWith([
+      expect.objectContaining({
+        negativeExampleTrace: realCandidate.negativeExampleTrace,
+        negativeExampleReasoning: 'The answer is relevant but lacks the requested structure.',
+      }),
+    ]);
   });
 
-  it('automatically generates a draft if no real trace candidate exists', async () => {
+  it('generates a draft on request when no real trace candidate exists', async () => {
     vi.mocked(generateNegativeExampleDraft).mockResolvedValue({
       trace: 'User: Explain it\nAssistant: I do not know.',
       reasoning: 'The assistant gives no structured explanation.',
     });
     render(
       <NegativeExampleReview
+        mode="create"
         projectId="project-1"
         projectVersionId="version-1"
         axialCodes={[{ ...realCandidate, negativeExampleTrace: null }]}
@@ -81,11 +74,15 @@ describe('NegativeExampleReview', () => {
       />
     );
 
-    expect(await screen.findByText('Generated example draft')).toBeInTheDocument();
+    expect(screen.getByText(/No negative example for this code yet/)).toBeInTheDocument();
+    expect(generateNegativeExampleDraft).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate a draft' }));
+
+    expect(await screen.findByText('Generated draft')).toBeInTheDocument();
     expect(generateNegativeExampleDraft).toHaveBeenCalledOnce();
   });
 
-  it('requires an approved example for each code before completing the review', async () => {
+  it('allows continuing without examples and clears unreviewed suggestions', () => {
     const secondCode: AxialCode = {
       ...realCandidate,
       axialCodeId: 'code-2',
@@ -95,6 +92,7 @@ describe('NegativeExampleReview', () => {
     const onComplete = vi.fn();
     render(
       <NegativeExampleReview
+        mode="create"
         projectId="project-1"
         projectVersionId="version-1"
         axialCodes={[realCandidate, secondCode]}
@@ -103,26 +101,13 @@ describe('NegativeExampleReview', () => {
       />
     );
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Negative example reasoning' }), {
-      target: { value: 'This is a relevant but unstructured response.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Approve example and continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without examples' }));
 
-    expect(await screen.findByRole('heading', { name: 'Concise answers' })).toBeInTheDocument();
-    expect(onComplete).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByRole('textbox', { name: 'Negative example reasoning' }), {
-      target: { value: 'The answer is not concise.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Approve example and finish' }));
-
-    await waitFor(() => {
-      expect(onComplete).toHaveBeenCalledWith([
-        expect.objectContaining({
-          negativeExampleReasoning: 'This is a relevant but unstructured response.',
-        }),
-        expect.objectContaining({ negativeExampleReasoning: 'The answer is not concise.' }),
-      ]);
-    });
+    expect(onComplete).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ negativeExampleTrace: '', negativeExampleReasoning: '' }),
+        expect.objectContaining({ negativeExampleTrace: '', negativeExampleReasoning: '' }),
+      ])
+    );
   });
 });

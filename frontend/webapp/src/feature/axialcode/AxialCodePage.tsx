@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { Box, Flex, Grid, Heading, Text } from '@radix-ui/themes';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
+  AxialCodeExamplesUpdate,
   AxialCodeNegativeExampleUpdate,
   CurrentAxialCodesResponse,
 } from '../../shared/api/axialCode.ts';
@@ -15,13 +16,17 @@ import InterpretationPanel from './components/InterpretationPanel/Interpretation
 import { useGetCurrentAxialCodesOfVersion } from './hooks/useGetCurrentAxialCodesOfVersion.ts';
 import { useGetOpenCodesByVersion } from './hooks/useGetOpenCodesByVersion.ts';
 import { useSaveAxialCodingResults } from './hooks/useSaveAxialCodingResults.ts';
+import { useUpdateAxialCodeExamples } from './hooks/useUpdateAxialCodeExamples.ts';
 import SnapshotSummaryCard from './components/SnapshotSummaryCard.tsx';
 import AxialCodeList from './components/AxialCodeList.tsx';
 import { convertApiCodesToSnapshot } from '../../shared/util/convertApiCodesToSnapshot.ts';
 import { compareAxialCodes } from '../../shared/util/compareAxialCodes.ts';
 import buildComparisonColors from '../../shared/util/buildComparisonColors.ts';
 import ChangesSection from './components/ChangesSection/ChangesSection.tsx';
-import NegativeExampleReview from './components/NegativeExampleReview.tsx';
+import NegativeExampleModal from './components/NegativeExampleModal.tsx';
+import { AxialCodeExamplesProvider } from './components/AxialCodeExamplesContext.ts';
+import OutputSafetyNotice from '../../components/OutputSafetyNotice.tsx';
+import type { OutputSafetyReview } from '../../shared/types/outputSafety.ts';
 import './AxialCodePage.module.css';
 
 function formatDate(iso: string): string {
@@ -34,23 +39,30 @@ function formatDate(iso: string): string {
   });
 }
 
-function getNegativeExampleUpdates(
-  axialCodes: ApiAxialCode[]
-): AxialCodeNegativeExampleUpdate[] | null {
-  if (axialCodes.length === 0) return null;
-  const updates = axialCodes.flatMap((code) => {
+// Only complete examples (trace + reasoning) are sent. Codes without one are left out.
+function getNegativeExampleUpdates(axialCodes: ApiAxialCode[]): AxialCodeNegativeExampleUpdate[] {
+  return axialCodes.flatMap((code) => {
     const trace = code.negativeExampleTrace?.trim();
     const reasoning = code.negativeExampleReasoning?.trim();
     return code.axialCodeId && trace && reasoning
       ? [{ axialCodeId: code.axialCodeId, trace, reasoning }]
       : [];
   });
-  return updates.length === axialCodes.length ? updates : null;
+}
+
+// Freshly generated codes carry no approved example; users add one later per code.
+function withoutNegativeExample(code: ApiAxialCode): ApiAxialCode {
+  return { ...code, negativeExampleTrace: '', negativeExampleReasoning: '' };
 }
 
 type PageParams = {
   id: string;
   versionId: string;
+};
+
+type ExampleEditorTarget = {
+  snap: 'A' | 'B';
+  name: string;
 };
 
 function SectionHead({ title, subtitle }: { readonly title: string; readonly subtitle?: string }) {
@@ -68,13 +80,6 @@ function SectionHead({ title, subtitle }: { readonly title: string; readonly sub
   );
 }
 
-type PendingReview = {
-  axialCodingResultId: string;
-  axialCodes: ApiAxialCode[];
-  feedback: string | null;
-  generatedAt: string;
-};
-
 export default function AxialCodePage() {
   const { id: projectId, versionId } = useParams<PageParams>();
 
@@ -83,8 +88,10 @@ export default function AxialCodePage() {
   const [snapshotAGeneratedAt, setSnapshotAGeneratedAt] = useState<string>('');
   const [snapshotBGeneratedAt, setSnapshotBGeneratedAt] = useState<string>('');
   const [lastFeedback, setLastFeedback] = useState<string | null>(null);
-  const [pendingReview, setPendingReview] = useState<PendingReview | null>(null);
+  const [safetyReview, setSafetyReview] = useState<OutputSafetyReview | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ExampleEditorTarget | null>(null);
+  const [exampleError, setExampleError] = useState<string | null>(null);
 
   const queryClient = useQueryClient();
 
@@ -100,6 +107,10 @@ export default function AxialCodePage() {
     projectId ?? '',
     versionId ?? '',
     isReady
+  );
+  const { mutate: updateExamples, isPending: isUpdatingExample } = useUpdateAxialCodeExamples(
+    projectId ?? '',
+    versionId ?? ''
   );
 
   const savedCodes = savedAxialCodes?.axialCodes ?? [];
@@ -153,64 +164,53 @@ export default function AxialCodePage() {
     axialCodingResultId,
     axialCodes,
     feedback,
+    safetyReview: generatedSafetyReview,
   }: {
     axialCodingResultId: string;
     axialCodes: ApiAxialCode[];
     feedback?: string | null;
+    safetyReview?: OutputSafetyReview;
   }) => {
     setReviewError(null);
-    setPendingReview({
-      axialCodingResultId,
-      axialCodes,
-      feedback: feedback ?? null,
-      generatedAt: formatDate(new Date().toISOString()),
-    });
-  };
+    setSafetyReview(
+      generatedSafetyReview ?? {
+        status: 'unavailable',
+        flagged: false,
+        concerns: [],
+        message: 'Safety review status was not returned. Review generated content manually.',
+      }
+    );
+    const generatedAt = formatDate(new Date().toISOString());
 
-  const handleNegativeExamplesReviewed = (axialCodes: ApiAxialCode[]) => {
-    if (!pendingReview) return;
-    const negativeExamples = getNegativeExampleUpdates(axialCodes);
-    if (!negativeExamples) {
-      setReviewError('Every axial code must have an approved negative example before continuing.');
-      return;
-    }
-
+    // First generation: save right away. Examples are added later, per code.
     if (savedCodes.length === 0) {
-      saveAxialCodes(
-        { axialCodingResultId: pendingReview.axialCodingResultId, negativeExamples },
+      const createdAt = new Date().toISOString();
+
+      setLastFeedback(feedback ?? null);
+      setSnapshotAGeneratedAt(generatedAt);
+
+      queryClient.setQueryData<CurrentAxialCodesResponse>(
+        QUERY_KEYS.axialCoding.currentAxialCodesOfVersion(versionId),
         {
-          onSuccess: () => {
-            const createdAt = new Date().toISOString();
-            setLastFeedback(pendingReview.feedback);
-            setSnapshotAGeneratedAt(pendingReview.generatedAt);
-            setReviewError(null);
-            setPendingReview(null);
-            queryClient.setQueryData<CurrentAxialCodesResponse>(
-              QUERY_KEYS.axialCoding.currentAxialCodesOfVersion(versionId),
-              { axialCodes, createdAt }
-            );
-          },
-          onError: (error) => setReviewError(error.message),
+          axialCodes: axialCodes.map(withoutNegativeExample),
+          createdAt,
         }
       );
+
       return;
     }
 
-    setLastFeedback(pendingReview.feedback);
-    setSnapshotBGeneratedAt(pendingReview.generatedAt);
+    // Regeneration: show the result as Version B next to the approved Version A.
+    setLastFeedback(feedback ?? null);
+    setSnapshotBGeneratedAt(generatedAt);
     setDraftAxialCodes(axialCodes);
-    setDraftAxialCodingResultId(pendingReview.axialCodingResultId);
-    setPendingReview(null);
+    setDraftAxialCodingResultId(axialCodingResultId);
   };
 
   const handleApproveB = () => {
     if (!draftAxialCodingResultId || !draftAxialCodes) return;
     const timestamp = snapshotBGeneratedAt;
     const negativeExamples = getNegativeExampleUpdates(draftAxialCodes);
-    if (!negativeExamples) {
-      setReviewError('Every axial code must have an approved negative example before continuing.');
-      return;
-    }
     saveAxialCodes(
       { axialCodingResultId: draftAxialCodingResultId, negativeExamples },
       {
@@ -220,6 +220,7 @@ export default function AxialCodePage() {
           setDraftAxialCodingResultId(null);
           setSnapshotBGeneratedAt('');
           setLastFeedback(null);
+          setSafetyReview(null);
           setReviewError(null);
         },
         onError: (error) => setReviewError(error.message),
@@ -232,7 +233,61 @@ export default function AxialCodePage() {
     setDraftAxialCodingResultId(null);
     setSnapshotBGeneratedAt('');
     setLastFeedback(null);
+    setSafetyReview(null);
     setReviewError(null);
+  };
+
+  // ----- Per-code example editing -----
+
+  const openEditor = (snap: 'A' | 'B', name: string) => {
+    setExampleError(null);
+    setEditing({ snap, name });
+  };
+
+  const closeEditor = () => {
+    setEditing(null);
+    setExampleError(null);
+  };
+
+  const editingSource = editing?.snap === 'B' ? (draftAxialCodes ?? []) : savedCodes;
+  // Snapshot codes are matched to API codes by display name (label).
+  const editingCode = editing ? editingSource.find((c) => c.label === editing.name) : undefined;
+
+  const handleSaveExamples = (examples: AxialCodeExamplesUpdate) => {
+    if (!editing || !editingCode) return;
+    const axialCodeId = editingCode.axialCodeId;
+    if (!axialCodeId) {
+      setExampleError('This axial code has no id, so its examples cannot be saved.');
+      return;
+    }
+
+    const patch = {
+      positiveExampleTrace: examples.positive?.trace ?? '',
+      positiveExampleReasoning: examples.positive?.reasoning ?? '',
+      negativeExampleTrace: examples.negative?.trace ?? '',
+      negativeExampleReasoning: examples.negative?.reasoning ?? '',
+    };
+    const apply = (codes: ApiAxialCode[]) =>
+      codes.map((c) => (c.axialCodeId === axialCodeId ? { ...c, ...patch } : c));
+
+    // Version B's codes already exist as an inactive result, so both versions save right away.
+    updateExamples(
+      { axialCodeId, examples },
+      {
+        onSuccess: () => {
+          if (editing.snap === 'B') {
+            setDraftAxialCodes((prev) => (prev ? apply(prev) : prev));
+          } else {
+            queryClient.setQueryData<CurrentAxialCodesResponse>(
+              QUERY_KEYS.axialCoding.currentAxialCodesOfVersion(versionId),
+              (old) => (old ? { ...old, axialCodes: apply(old.axialCodes) } : old)
+            );
+          }
+          closeEditor();
+        },
+        onError: (error) => setExampleError(error.message),
+      }
+    );
   };
 
   const axialCodesForRegenerate = draftAxialCodes ?? savedCodes;
@@ -240,111 +295,116 @@ export default function AxialCodePage() {
   const showComparison = snapshotA !== null && snapshotB !== null;
 
   return (
-    <Flex direction="column" gap="4">
-      {/* Page header */}
-      <Flex align="start" justify="between">
-        <Box>
-          <Flex align="center" gap="2">
-            <LayoutDashboard size={20} />
-            <Text size="6" weight="bold">
-              Axial Coding
+    <AxialCodeExamplesProvider value={{ openEditor }}>
+      <Flex direction="column" gap="4">
+        {/* Page header */}
+        <Flex align="start" justify="between">
+          <Box>
+            <Flex align="center" gap="2">
+              <LayoutDashboard size={20} />
+              <Text size="6" weight="bold">
+                Axial Coding
+              </Text>
+            </Flex>
+            <Text as="p" size="2" mt="1" color="gray" ml="6" style={{ maxWidth: 720 }}>
+              Generate, review and approve the LLM-generated axial codes. Expand a code to add or
+              edit its examples.
             </Text>
-          </Flex>
-          <Text as="p" size="2" mt="1" color="gray" ml="6" style={{ maxWidth: 720 }}>
-            Generate, review and approve the LLM-generated axial codes.
-          </Text>
-        </Box>
-      </Flex>
+          </Box>
+        </Flex>
 
-      {pendingReview ? (
-        <NegativeExampleReview
-          projectId={projectId}
-          projectVersionId={versionId}
-          axialCodes={pendingReview.axialCodes}
-          isSaving={isSaving}
-          saveError={reviewError}
-          onComplete={handleNegativeExamplesReviewed}
-        />
-      ) : (
-        <>
-          {reviewError && (
-            <Text role="alert" color="red">
-              {reviewError}
-            </Text>
-          )}
-          {!showComparison && (
-            <GenerateAxialCodesPanel
+        {reviewError && (
+          <Text role="alert" color="red">
+            {reviewError}
+          </Text>
+        )}
+        {safetyReview && <OutputSafetyNotice review={safetyReview} />}
+
+        {!showComparison && (
+          <GenerateAxialCodesPanel
+            projectId={projectId}
+            projectVersionId={versionId}
+            axialCodes={axialCodesForRegenerate ?? undefined}
+            onGenerated={handleGenerated}
+          />
+        )}
+
+        {showSingle && (
+          <>
+            <Box>
+              <SectionHead title="Summary" />
+              <SnapshotSummaryCard snapshot={snapshotA} />
+            </Box>
+
+            <Box pb="9">
+              <SectionHead title="Axial codes" />
+              <AxialCodeList snapshot={snapshotA} />
+            </Box>
+          </>
+        )}
+
+        {showComparison && (
+          <>
+            <InterpretationPanel
+              snapshotA={snapshotA}
+              snapshotB={snapshotB}
+              userFeedback={lastFeedback}
               projectId={projectId}
               projectVersionId={versionId}
-              axialCodes={axialCodesForRegenerate ?? undefined}
-              onGenerated={handleGenerated}
+              axialCodesForRegen={draftAxialCodes ?? []}
+              onRegenerated={handleGenerated}
+              onApprove={handleApproveB}
+              onDiscard={handleDiscardB}
+              isSaving={isSaving}
+              comparison={comparison?.result ?? null}
             />
-          )}
 
-          {showSingle && (
-            <>
-              <Box>
-                <SectionHead title="Summary" />
-                <SnapshotSummaryCard snapshot={snapshotA} />
-              </Box>
-
-              <Box pb="9">
-                <SectionHead title="Axial codes" />
-                <AxialCodeList snapshot={snapshotA} />
-              </Box>
-            </>
-          )}
-
-          {showComparison && (
-            <>
-              <InterpretationPanel
-                snapshotA={snapshotA}
-                snapshotB={snapshotB}
-                userFeedback={lastFeedback}
-                projectId={projectId}
-                projectVersionId={versionId}
-                axialCodesForRegen={draftAxialCodes ?? []}
-                onRegenerated={handleGenerated}
-                onApprove={handleApproveB}
-                onDiscard={handleDiscardB}
-                isSaving={isSaving}
-                comparison={comparison?.result ?? null}
-              />
-
-              {comparison && (
-                <Box mt="2">
-                  <ChangesSection
-                    comparison={comparison.result}
-                    previousCodes={savedCodes}
-                    nextCodes={draftAxialCodes ?? []}
-                    colorOf={comparison.colorOf}
-                    openCodeTextById={openCodeTextById}
-                  />
-                </Box>
-              )}
-
+            {comparison && (
               <Box mt="2">
-                <SectionHead title="Version summary" />
-                <Grid columns="2" gap="4">
-                  <SnapshotSummaryCard snapshot={snapshotA} isComparison />
-                  <SnapshotSummaryCard snapshot={snapshotB} isB isComparison />
-                </Grid>
-              </Box>
-
-              <Box mt="2" pb="9">
-                <SectionHead
-                  title="Axial Codes"
-                  subtitle="Side-by-side comparison. Expand any card for open codes."
+                <ChangesSection
+                  comparison={comparison.result}
+                  previousCodes={savedCodes}
+                  nextCodes={draftAxialCodes ?? []}
+                  colorOf={comparison.colorOf}
+                  openCodeTextById={openCodeTextById}
                 />
-                <Grid columns="2" gap="4">
-                  <AxialCodeList snapshot={snapshotA} isComparison />
-                  <AxialCodeList snapshot={snapshotB} isB isComparison />
-                </Grid>
               </Box>
-            </>
-          )}
-        </>
-      )}
-    </Flex>
+            )}
+
+            <Box mt="2">
+              <SectionHead title="Version summary" />
+              <Grid columns="2" gap="4">
+                <SnapshotSummaryCard snapshot={snapshotA} isComparison />
+                <SnapshotSummaryCard snapshot={snapshotB} isB isComparison />
+              </Grid>
+            </Box>
+
+            <Box mt="2" pb="9">
+              <SectionHead
+                title="Axial Codes"
+                subtitle="Side-by-side comparison. Expand any card for open codes and examples."
+              />
+              <Grid columns="2" gap="4">
+                <AxialCodeList snapshot={snapshotA} isComparison />
+                <AxialCodeList snapshot={snapshotB} isB isComparison />
+              </Grid>
+            </Box>
+          </>
+        )}
+
+        {editing && editingCode && (
+          <NegativeExampleModal
+            key={`${editing.snap}-${editing.name}`}
+            projectId={projectId}
+            projectVersionId={versionId}
+            code={editingCode}
+            isSaving={isUpdatingExample}
+            saveError={exampleError}
+            onSave={handleSaveExamples}
+            onClose={closeEditor}
+          />
+        )}
+      </Flex>
+    </AxialCodeExamplesProvider>
   );
 }

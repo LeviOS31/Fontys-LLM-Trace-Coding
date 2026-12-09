@@ -1,6 +1,7 @@
 import { BASE_URL } from './api.ts';
 import type { AxialCode } from '../types/axialCode.ts';
 import { ApiError } from '../types/ApiError.ts';
+import type { OutputSafetyReview } from '../types/outputSafety.ts';
 
 export interface GenerateAxialCodesDto {
   feedback: string | null;
@@ -10,6 +11,7 @@ export interface GenerateAxialCodesDto {
 export interface AxialCodingResultResponse {
   axialCodingResultId: string;
   axialCodes: AxialCode[];
+  safetyReview: OutputSafetyReview;
 }
 
 export interface NegativeExampleDraftRequest {
@@ -29,6 +31,21 @@ export interface AxialCodeNegativeExampleUpdate {
   trace: string;
   reasoning: string;
 }
+
+export type AxialCodeExample = {
+  trace: string;
+  reasoning: string;
+};
+
+export type AxialCodeExamplesUpdate = {
+  positive: AxialCodeExample | null;
+  negative: AxialCodeExample | null;
+};
+
+export type FoundAxialCodeExamples = {
+  positive: AxialCodeExample | null;
+  negative: AxialCodeExample | null;
+};
 
 export async function generateNegativeExampleDraft(
   projectId: string,
@@ -76,18 +93,45 @@ export async function generateAxialCodingResults(
   }
 
   if (response.status === 204) {
-    return { axialCodingResultId: '', axialCodes: [] };
+    return {
+      axialCodingResultId: '',
+      axialCodes: [],
+      safetyReview: {
+        status: 'unavailable',
+        flagged: false,
+        concerns: [],
+        message: 'Safety review status was not returned. Review generated content manually.',
+      },
+    };
   }
 
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) {
-    return { axialCodingResultId: '', axialCodes: [] };
+    return {
+      axialCodingResultId: '',
+      axialCodes: [],
+      safetyReview: {
+        status: 'unavailable',
+        flagged: false,
+        concerns: [],
+        message: 'Safety review status was not returned. Review generated content manually.',
+      },
+    };
   }
 
   const json = await response.json();
   const axialCodes = Array.isArray(json) ? json : (json.axialCodes ?? json.axialcodes ?? []);
   const axialCodingResultId = json.axialCodingResultId ?? json.id ?? '';
-  return { axialCodingResultId, axialCodes };
+  return {
+    axialCodingResultId,
+    axialCodes,
+    safetyReview: json.safetyReview ?? {
+      status: 'unavailable',
+      flagged: false,
+      concerns: [],
+      message: 'Safety review status was not returned. Review generated content manually.',
+    },
+  };
 }
 
 export async function saveAxialCodingResults(
@@ -143,4 +187,47 @@ export async function getCurrentAxialCodesOfVersion(
   };
 }
 
-export { BASE_URL };
+function axialCodeExamplesUrl(projectId: string, versionId: string, axialCodeId: string) {
+  return new URL(
+    `/v1/projects/${projectId}/versions/${versionId}/axial-coding-results/axial-codes/${axialCodeId}/examples`,
+    BASE_URL
+  );
+}
+
+export async function findAxialCodeExamples(
+  projectId: string,
+  versionId: string,
+  axialCodeId: string
+): Promise<FoundAxialCodeExamples> {
+  const url = axialCodeExamplesUrl(projectId, versionId, axialCodeId);
+  url.pathname += '/find';
+
+  const response = await fetch(url.toString(), { method: 'POST' });
+  if (!response.ok) {
+    throw new ApiError('Failed to look up examples', response.status);
+  }
+
+  const json = await response.json();
+  return {
+    positive: json.positive ?? null,
+    negative: json.negative ?? null,
+  };
+}
+
+export async function updateAxialCodeExamples(
+  projectId: string,
+  versionId: string,
+  axialCodeId: string,
+  examples: AxialCodeExamplesUpdate
+): Promise<void> {
+  const url = axialCodeExamplesUrl(projectId, versionId, axialCodeId);
+
+  const response = await fetch(url.toString(), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(examples),
+  });
+  if (!response.ok) {
+    throw new ApiError('Failed to save examples', response.status);
+  }
+}

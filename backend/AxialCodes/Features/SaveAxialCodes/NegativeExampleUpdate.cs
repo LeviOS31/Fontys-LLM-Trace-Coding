@@ -1,4 +1,4 @@
-namespace AxialCodes.Features.SaveAxialCodes;
+﻿namespace AxialCodes.Features.SaveAxialCodes;
 
 public sealed record NegativeExampleUpdate
 {

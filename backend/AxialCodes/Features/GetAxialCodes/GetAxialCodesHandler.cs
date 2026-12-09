@@ -54,10 +54,10 @@ public class GetAxialCodesHandler : IRequestHandler<GetAxialCodesQuery, Result<G
                 .AxialCodingResults.AsNoTracking()
                 .Include(a => a.AxialCodes)
                     .ThenInclude(c => c.OpenCodeJustifications)
-                .FirstOrDefaultAsync(
-                    a => a.ProjectVersionId == query.ProjectVersionId && a.IsActive,
-                    cancellationToken
-                );
+                .Where(a => a.ProjectVersionId == query.ProjectVersionId)
+                .OrderByDescending(a => a.CreatedAt)
+                .ThenByDescending(a => a.AxialCodingResultId)
+                .FirstOrDefaultAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is DbUpdateException or DbException or InvalidOperationException)
         {

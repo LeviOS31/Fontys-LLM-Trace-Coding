@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 using JudgeTemplates.Contracts.Features.DeleteJudgeTemplatesOfAxialCodes;
 using JudgeTemplates.Data;
 using Mediator;

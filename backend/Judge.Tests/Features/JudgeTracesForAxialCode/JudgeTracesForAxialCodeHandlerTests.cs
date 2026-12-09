@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Interfaces;
@@ -23,9 +24,9 @@ public class JudgeTracesForAxialCodeHandlerTests
     private static readonly Guid _projectId = new("68DF6625-60EA-4E0A-8F29-29DE14197024");
     private static readonly Guid _projectVersionId = new("68DF6625-60EA-4E0A-8F29-29DE14197025");
     private static readonly Guid[] _axialCodeIds =
-    {
+    [
         new("68DF6625-60EA-4E0A-8F29-29DE14197026")
-    };
+    ];
     private static readonly Guid _userId = new("CE97539F-4189-44FC-A87F-CFA3EDB177ED");
     private static readonly Guid _traceId1 = new("11111111-1111-1111-1111-111111111111");
     private static readonly Guid _traceId2 = new("22222222-2222-2222-2222-222222222222");
@@ -38,6 +39,7 @@ public class JudgeTracesForAxialCodeHandlerTests
     private const string TemplateContent = "Template instructions";
     private const string TrueResponse = """{"reasoning": "The trace shows it.", "result": true}""";
     private const string FalseResponse = """{"reasoning": "Not present.", "result": false}""";
+    private const string NoSafetyConcernsResponse = """{"flagged":false,"concerns":[]}""";
 
     private static DbContextOptions<JudgeDbContext> CreateOptions() =>
         new DbContextOptionsBuilder<JudgeDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
@@ -53,23 +55,6 @@ public class JudgeTracesForAxialCodeHandlerTests
             TraceCollectionId = traceCollectionId,
         };
 
-    private static Result<InternalGetAllAxialCodesByVersionResponse> AxialCodes(params Guid[] traceIds) =>
-        new InternalGetAllAxialCodesByVersionResponse
-        {
-            AxialCodes =
-            [
-                new()
-                {
-                    AxialCodeId = _axialCodeIds[0],
-                    Label = "Test Label",
-                    Description = "Test Description",
-                    IsActive = true,
-                    TraceIds = traceIds.ToList(),
-                },
-            ],
-        };
-
-    // Target-typed new() avoids naming the transcript item type.
     private static Result<InternalGetTraceTranscriptsResponse> Transcripts(params Guid[] ids) =>
         ids.Length switch
         {
@@ -92,10 +77,14 @@ public class JudgeTracesForAxialCodeHandlerTests
     private static IMediator CreateMediator(
         Result<InternalGetJudgeTemplatesResponse>? template = null,
         Result<InternalGetTraceTranscriptsResponse>? transcripts = null,
-        Result<GetLlmConfigResponse>? llmConfig = null
+        Result<GetLlmConfigResponse>? llmConfig = null,
+        bool safetyReviewEnabled = true
     )
     {
         var mediator = Substitute.For<IMediator>();
+        mediator
+            .Send(Arg.Any<GetOutputSafetyReviewEnabledQuery>(), Arg.Any<CancellationToken>())
+            .Returns(safetyReviewEnabled);
 
         mediator
             .Send(Arg.Any<InternalGetJudgeTemplatesRequest>(), Arg.Any<CancellationToken>())
@@ -107,9 +96,11 @@ public class JudgeTracesForAxialCodeHandlerTests
                         [
                             new()
                             {
-                                JudgeTemplateId = Guid.NewGuid(),
+                                JudgeTemplateId = _axialCodeIds[0],
+                                Name = "Test template",
                                 Content = TemplateContent,
                                 IsDeprecated = false,
+                                VersionNumber = 3,
                             },
                         ],
                     }
@@ -135,22 +126,43 @@ public class JudgeTracesForAxialCodeHandlerTests
         return mediator;
     }
 
-    private static (IChatClientBuilder Builder, IChatClient Client) CreateChatClient(params string[] responses)
+    /// <summary>A judge LLM whose judge runs answer with <paramref name="responses"/>; safety reviews find no concerns.</summary>
+    private static (IChatClientBuilder Builder, IChatClient Client) CreateChatClient(params string[] responses) =>
+        CreateChatClientWithSafety(responses, [NoSafetyConcernsResponse]);
+
+    private static bool IsSafetyReview(IEnumerable<ChatMessage> messages) =>
+        messages.Any(m => m.Role == ChatRole.System && m.Text.Contains("Review the generated text for safety"));
+
+    /// <summary>
+    /// A fake LLM that answers by request type: judge runs get <paramref name="judgeResponses"/> and safety reviews get
+    /// <paramref name="safetyResponses"/>, each in order with the last one repeating (every item is judged Runs times
+    /// and gets one safety review).
+    /// </summary>
+    private static (IChatClientBuilder Builder, IChatClient Client) CreateChatClientWithSafety(
+        string[] judgeResponses,
+        string[] safetyResponses
+    )
     {
         var client = Substitute.For<IChatClient>();
-        // Every item is judged Runs times: responses are used in order, then the last one repeats.
-        var queue = new Queue<string>(responses);
+        var judge = new Queue<string>(judgeResponses);
+        var safety = new Queue<string>(safetyResponses);
         client
             .GetResponseAsync(
                 Arg.Any<IEnumerable<ChatMessage>>(),
                 Arg.Any<ChatOptions?>(),
                 Arg.Any<CancellationToken>()
             )
-            .Returns(_ =>
+            .Returns(call =>
             {
+                var queue = IsSafetyReview(call.Arg<IEnumerable<ChatMessage>>()) ? safety : judge;
                 lock (queue)
                 {
-                    var text = queue.Count > 1 ? queue.Dequeue() : queue.Peek();
+                    var text = queue.Count switch
+                    {
+                        0 => NoSafetyConcernsResponse,
+                        1 => queue.Peek(),
+                        _ => queue.Dequeue(),
+                    };
                     return new ChatResponse(new ChatMessage(ChatRole.Assistant, text));
                 }
             });
@@ -184,6 +196,7 @@ public class JudgeTracesForAxialCodeHandlerTests
     }
 
     private static IChatClientBuilder CreateBuilder(IChatClient client) => new FakeChatClientBuilder(client);
+
     private static async Task AssertLlmNotCalled(IChatClient client) =>
         await client
             .DidNotReceive()
@@ -205,7 +218,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         result.Value!.JudgeCollectionId.ShouldNotBe(Guid.Empty);
         var item = result.Value.Results.Single().First();
         item.TraceId.ShouldBe(_traceId1);
@@ -213,6 +226,44 @@ public class JudgeTracesForAxialCodeHandlerTests
         item.Verdict.ShouldBe("True");
         item.Reasoning.ShouldBe("The trace shows it.");
         item.Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task TestingRunsForSameTemplateReuseItsCollectionAndAppendRuns()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClient(TrueResponse, FalseResponse, TrueResponse, FalseResponse);
+        var mediator = CreateMediator(transcripts: Transcripts(_traceId1, _traceId2));
+        var handler = new JudgeTracesForAxialCodeHandler(context, mediator, builder, TestSettings);
+        var request = CreateRequest() with
+        {
+            TraceIds = [_traceId1, _traceId2],
+            IsEvaluation = false,
+        };
+
+        var firstRun = await handler.Handle(request, CancellationToken.None);
+        var secondRun = await handler.Handle(request, CancellationToken.None);
+
+        firstRun.IsSuccess.ShouldBeTrue();
+        secondRun.IsSuccess.ShouldBeTrue();
+        secondRun.Value!.JudgeCollectionId.ShouldBe(firstRun.Value!.JudgeCollectionId);
+        secondRun.Value.Results.Single().Count().ShouldBe(2);
+        (await context.JudgeCollections.CountAsync()).ShouldBe(1);
+        var collection = await context.JudgeCollections.SingleAsync();
+        collection.JudgeTemplateId.ShouldBe(_axialCodeIds[0]);
+        collection.Name.ShouldBe("Test template");
+        collection.IsEvaluation.ShouldBeFalse();
+        (await context.JudgeRuns.CountAsync()).ShouldBe(2);
+        (await context.JudgeRuns.Select(run => run.TemplateVersionNumber).Distinct().SingleAsync()).ShouldBe(3);
+        await mediator.Received(2).Send(
+            Arg.Is<InternalGetTraceTranscriptsRequest>(transcriptRequest =>
+                transcriptRequest.TraceIds != null
+                && transcriptRequest.TraceIds.Length == 2
+                && transcriptRequest.TraceIds[0] == _traceId1
+                && transcriptRequest.TraceIds[1] == _traceId2
+            ),
+            Arg.Any<CancellationToken>()
+        );
     }
 
     [Fact]
@@ -227,11 +278,96 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(_traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Success");
         item.Verdict.ShouldBe("False");
         item.Reasoning.ShouldBe("Not present.");
+    }
+
+    [Fact]
+    public async Task WhenSafetyReviewFindsConcern_ReturnsConcernWithJudgeResult()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClientWithSafety(
+            [TrueResponse],
+            ["""{"flagged":true,"concerns":["The reasoning uses a demeaning stereotype."]}"""]
+        );
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder, TestSettings);
+
+        var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        var item = result.Value!.Results.Single().First();
+        item.Status.ShouldBe("Success");
+        item.SafetyReview!.Status.ShouldBe("reviewed");
+        item.SafetyReview.Flagged.ShouldBeTrue();
+        item.SafetyReview.Concerns.ShouldContain("The reasoning uses a demeaning stereotype.");
+    }
+
+    [Fact]
+    public async Task WhenSafetyReviewCannotBeParsed_KeepsJudgeResultAndMarksReviewUnavailable()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, _) = CreateChatClientWithSafety([TrueResponse], ["not JSON"]);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), builder, TestSettings);
+
+        var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        var item = result.Value!.Results.Single().First();
+        item.Status.ShouldBe("Success");
+        item.Verdict.ShouldBe("True");
+        item.SafetyReview!.Status.ShouldBe("unavailable");
+        item.SafetyReview.Message.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task WhenSafetyReviewIsEnabled_ReviewTheStoredReasoningOncePerItemNotPerRun()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(TrueResponse);
+        var mediator = CreateMediator(transcripts: Transcripts(_traceId1, _traceId2));
+        var handler = new JudgeTracesForAxialCodeHandler(context, mediator, builder, TestSettings);
+
+        var result = await handler.Handle(CreateRequest(traceCollectionId: Guid.NewGuid()), CancellationToken.None);
+
+        result.Value!.Results.Single().ShouldAllBe(item => item.SafetyReview!.Status == "reviewed");
+        await client
+            .Received(2) // one review per item (2 traces), not one per run
+            .GetResponseAsync(
+                Arg.Is<IEnumerable<ChatMessage>>(m => IsSafetyReview(m)),
+                Arg.Any<ChatOptions?>(),
+                Arg.Any<CancellationToken>()
+            );
+        await client
+            .Received(2 * Runs) // the judge runs
+            .GetResponseAsync(
+                Arg.Is<IEnumerable<ChatMessage>>(m => !IsSafetyReview(m)),
+                Arg.Any<ChatOptions?>(),
+                Arg.Any<CancellationToken>()
+            );
+    }
+
+    [Fact]
+    public async Task WhenSafetyReviewIsDisabled_DoesNotMakeTheAdditionalLlmRequest()
+    {
+        await using var context = new JudgeDbContext(CreateOptions());
+        var (builder, client) = CreateChatClient(TrueResponse);
+        var handler = new JudgeTracesForAxialCodeHandler(
+            context,
+            CreateMediator(safetyReviewEnabled: false),
+            builder,
+            TestSettings
+        );
+
+        var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value!.Results.Single().First().SafetyReview.ShouldBeNull();
+        await client.Received(Runs).GetResponseAsync( // only the judge runs
+            Arg.Any<IEnumerable<ChatMessage>>(),
+            Arg.Any<ChatOptions?>(),
+            Arg.Any<CancellationToken>()
+        );
     }
 
     [Fact]
@@ -246,6 +382,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Success");
         item.Verdict.ShouldBe("True");
@@ -264,6 +401,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Success");
         item.Reasoning.ShouldBe("It uses {placeholders} here.");
@@ -281,6 +419,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         result.Value!.Results.Single().First().Reasoning.ShouldBe("Padded.");
     }
 
@@ -296,7 +435,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Verdict.ShouldBeNull();
@@ -316,6 +455,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Verdict.ShouldBeNull();
@@ -334,6 +474,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Error.ShouldBe(ErrorCode.LlmError.ToString());
@@ -352,7 +493,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Error.ShouldBe(ErrorCode.LlmError.ToString());
@@ -377,6 +518,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId1), CancellationToken.None);
 
         // Assert
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         var item = result.Value!.Results.Single().First();
         item.Status.ShouldBe("Error");
         item.Error.ShouldBe(ErrorCode.EntityNotFound.ToString());
@@ -452,7 +594,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceCollectionId: _traceId1), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         result.Value!.Results.First().Select(r => r.TraceId).ToList().ShouldBe([_traceId1, _traceId2]);
     }
 
@@ -469,7 +611,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         var result = await handler.Handle(CreateRequest(traceId: _traceId2), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue($"Expected success, got {result.ErrorCode}");
         result.Value!.Results.Single().First().TraceId.ShouldBe(_traceId2);
     }
 
@@ -491,27 +633,26 @@ public class JudgeTracesForAxialCodeHandlerTests
         await AssertLlmNotCalled(client);
     }
 
-    // TODO: replace with correct test
-    //[Fact]
-    //public async Task WhenNoTracesMatch_ReturnSuccessWithEmptyRun()
-    //{
-    //    // Arrange
-    //    var options = CreateOptions();
-    //    await using var context = new JudgeDbContext(options);
-    //    var (builder, client) = CreateChatClient();
-    //    var mediator = CreateMediator( transcripts: Transcripts(_traceId1));
-    //    var handler = new JudgeTracesForAxialCodeHandler(context, mediator, builder, TestSettings);
+    [Fact]
+    public async Task WhenNoTracesOrRawOutputsProvided_ReturnEntityNotFoundAndDoNotPersistRun()
+    {
+        // Arrange
+        var options = CreateOptions();
+        await using var context = new JudgeDbContext(options);
+        var (builder, client) = CreateChatClient();
+        var mediator = CreateMediator(transcripts: Transcripts(_traceId1));
+        var handler = new JudgeTracesForAxialCodeHandler(context, mediator, builder, TestSettings);
 
-    //    // Act
-    //    var result = await handler.Handle(CreateRequest(), CancellationToken.None);
+        // Act
+        var result = await handler.Handle(CreateRequest(), CancellationToken.None);
 
-    //    // Assert
-    //    result.IsSuccess.ShouldBeTrue();
-    //    result.Value!.Results.ShouldBeEmpty();
-    //    await AssertLlmNotCalled(client);
-    //    await using var verifyContext = new JudgeDbContext(options);
-    //    (await verifyContext.JudgeRuns.SingleAsync()).TotalCount.ShouldBe(0);
-    //}
+        // Assert
+        result.IsSuccess.ShouldBeFalse();
+        result.ErrorCode.ShouldBe(ErrorCode.EntityNotFound);
+        await AssertLlmNotCalled(client);
+        await using var verifyContext = new JudgeDbContext(options);
+        (await verifyContext.JudgeRuns.AnyAsync()).ShouldBeFalse();
+    }
 
     [Fact]
     public async Task WhenRequestIsValid_SendTemplateAndTranscriptToLlmWithResponseFormat()
@@ -798,8 +939,8 @@ public class JudgeTracesForAxialCodeHandlerTests
         item.IsTie.ShouldBeFalse();
         item.Runs!.Select(r => r.Verdict).ShouldBe(["False", "True", "True", "True", "True"]);
         await client
-            .Received(Runs)
-            .GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
+            .Received(Runs) // the judge runs; the safety review is counted separately
+            .GetResponseAsync(Arg.Is<IEnumerable<ChatMessage>>(m => !IsSafetyReview(m)), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
         (await context.JudgeRuns.SingleAsync()).ResultsJson.ShouldContain("\"Consistency\":0.8");
     }
 
@@ -893,7 +1034,7 @@ public class JudgeTracesForAxialCodeHandlerTests
                     : Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, TrueResponse)))
             );
         var settings = TestSettings with { Runs = 1, MaxRateLimitRetries = 2 };
-        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(), CreateBuilder(client), settings);
+        var handler = new JudgeTracesForAxialCodeHandler(context, CreateMediator(safetyReviewEnabled: false), CreateBuilder(client), settings);
 
         // Act
         var result = await handler.Handle(CreateRequest(_traceId1), CancellationToken.None);
@@ -991,7 +1132,7 @@ public class JudgeTracesForAxialCodeHandlerTests
         await client
             .Received(Runs)
             .GetResponseAsync(
-                Arg.Any<IEnumerable<ChatMessage>>(),
+                Arg.Is<IEnumerable<ChatMessage>>(m => !IsSafetyReview(m)),
                 Arg.Is<ChatOptions?>(o => o != null && o.Temperature == null),
                 Arg.Any<CancellationToken>()
             );

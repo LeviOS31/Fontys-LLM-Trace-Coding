@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Badge, Box, Button, Flex, Grid, Kbd, Spinner, Text } from '@radix-ui/themes';
-import { Sparkles, TrendingUpDown } from 'lucide-react';
+import { Badge, Box, Button, Flex, Grid, Kbd, Text } from '@radix-ui/themes';
+import { RefreshCw, Sparkles, TrendingUpDown } from 'lucide-react';
 import type { AxialCode as ApiAxialCode } from '../../../../shared/types/axialCode.ts';
 import type { Snapshot } from '../../../../shared/types/snapshot.ts';
 import { useGenerateAxialCodingResults } from '../../hooks/useGenerateAxialCodingResult.ts';
@@ -8,6 +8,7 @@ import RegenerateFeedbackModal from '../RegenerateFeedbackModal.tsx';
 import ChangeKindBadge from '../ChangeKindBadge.tsx';
 import type { AxialCodeComparison } from '../../../../shared/util/compareAxialCodes.ts';
 import { colors } from '../../../../shared/styling/colors.ts';
+import type { OutputSafetyReview } from '../../../../shared/types/outputSafety.ts';
 import styles from './InterpretationPanel.module.css';
 
 interface InterpretationPanelProps {
@@ -21,6 +22,7 @@ interface InterpretationPanelProps {
     axialCodingResultId: string;
     axialCodes: ApiAxialCode[];
     feedback: string | null;
+    safetyReview?: OutputSafetyReview;
   }) => void;
   readonly onApprove: () => void;
   readonly onDiscard: () => void;
@@ -126,7 +128,12 @@ export default function InterpretationPanel({
             !Array.isArray(generated) && generated?.axialCodingResultId
               ? generated.axialCodingResultId
               : '';
-          onRegenerated({ axialCodingResultId, axialCodes, feedback });
+          onRegenerated({
+            axialCodingResultId,
+            axialCodes,
+            feedback,
+            safetyReview: Array.isArray(generated) ? undefined : generated?.safetyReview,
+          });
         },
       }
     );
@@ -301,7 +308,11 @@ export default function InterpretationPanel({
             disabled={isRegenerating || isSaving}
             onClick={() => setModalOpen(true)}
           >
-            {isRegenerating ? <Spinner /> : <Sparkles size={14} />}
+            {isRegenerating ? (
+              <RefreshCw size={14} className="ai-icon-spin" />
+            ) : (
+              <Sparkles size={14} />
+            )}
             {isRegenerating ? 'Working…' : 'Regenerate'}
             {!isRegenerating && <Kbd>G</Kbd>}
           </Button>

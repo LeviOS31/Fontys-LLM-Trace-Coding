@@ -685,8 +685,10 @@ jobs:
           services:
             frontend:
               image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/frontend:${{ env.BUILD_VERSION }}
+              environment:
+                API_URL: http://localhost:\${BACKEND_PORT:-8080}
               ports:
-                - "3000:8080"
+                - "\${FRONTEND_PORT:-3000}:8080"
 
             backend:
               image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/backend:${{ env.BUILD_VERSION }}
@@ -698,11 +700,11 @@ jobs:
                 AI__Ollama__TimeoutSeconds: \${OLLAMA_TIMEOUT_SECONDS:-600}
                 AI__Ollama__MaxConcurrentRequests: \${OLLAMA_MAX_CONCURRENT_REQUESTS:-1}
                 AI__Ollama__ContextLength: \${OLLAMA_CONTEXT_LENGTH:-16384}
-                Cors__AllowedOrigins: http://localhost:3000
+                Cors__AllowedOrigins: http://localhost:${FRONTEND_PORT:-3000}
               extra_hosts:
                 - "host.docker.internal:host-gateway"
               ports:
-                - "8080:8080"
+                - "\${BACKEND_PORT:-8080}:8080"
 
             db:
               image: postgres:18
@@ -734,9 +736,10 @@ jobs:
 
           cat > example.env <<'EOF'
           # Copy this to .env and set a real value before running:
-          #   cp .env.example .env
+          #   cp example.env .env
           POSTGRES_PASSWORD=changeme
-          VITE_API_URL=http://localhost:8080
+          BACKEND_PORT=8080
+          FRONTEND_PORT=3000
           EOF
 
       - name: Create GitHub Release

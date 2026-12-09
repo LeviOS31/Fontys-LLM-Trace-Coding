@@ -32,6 +32,7 @@ public class ListJudgeRunsHandlerTests
         Guid? judgeCollectionId = null,
         Guid? axialCodeId = null,
         Guid? judgeTemplateId = null,
+        int? templateVersionNumber = null,
         int total = 0,
         int trueCount = 0,
         int falseCount = 0,
@@ -49,6 +50,7 @@ public class ListJudgeRunsHandlerTests
             TrueCount = trueCount,
             FalseCount = falseCount,
             FailedCount = failed,
+            TemplateVersionNumber = templateVersionNumber,
         };
 
     private static async Task<JudgeDbContext> CreateContextWith( params JudgeRun[] runs)
@@ -91,6 +93,7 @@ public class ListJudgeRunsHandlerTests
                 judgeRunId: runId,
                 axialCodeId: axialCodeId,
                 judgeTemplateId: judgeTemplateId,
+                templateVersionNumber: 3,
                 total: 5,
                 trueCount: 2,
                 falseCount: 2,
@@ -107,6 +110,7 @@ public class ListJudgeRunsHandlerTests
         var run = result.Value!.JudgeRuns.Single();
         run.JudgeRunId.ShouldBe(runId);
         run.JudgeTemplateId.ShouldBe(judgeTemplateId);
+        run.TemplateVersionNumber.ShouldBe(3);
         run.CreatedAt.ShouldBe(_baseTime);
         run.TotalCount.ShouldBe(5);
         run.TrueCount.ShouldBe(2);

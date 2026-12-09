@@ -172,6 +172,7 @@ describe('frontend route accessibility', () => {
       userId: 'user-1',
       name: 'Accessibility project',
       description: '',
+      outputSafetyReviewEnabled: false,
       assessmentCriteria: [],
       versions: [
         {

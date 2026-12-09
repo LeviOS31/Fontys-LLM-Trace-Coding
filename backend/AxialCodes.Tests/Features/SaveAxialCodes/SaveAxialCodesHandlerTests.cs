@@ -243,26 +243,27 @@ public class SaveAxialCodesHandlerTests
     }
 
     [Fact]
-    public async Task WhenNegativeExamplesDoNotCoverEveryCode_ReturnInvalidRequest()
+    public async Task WhenNoNegativeExamplesAreProvided_ActivatesTargetResult()
     {
         var request = CreateRequest() with { NegativeExamples = [] };
         var targetResult = CreateResult(request.AxialCodingResultId, request.ProjectVersionId, isActive: false);
         var mockSet = new List<AxialCodingResult> { targetResult }.BuildMockDbSet();
         var mockContext = CreateMockContext();
         mockContext.AxialCodingResults.Returns(mockSet);
+        mockContext.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(1);
 
-        var mediator = Substitute.For<IMediator>();
-        mediator
-            .Send(Arg.Any<GetProjectQuery>(), Arg.Any<CancellationToken>())
-            .Returns(CreateProjectResponse(request.ProjectVersionId));
+        var mediator = CreateMediator(request.ProjectVersionId);
+        var transaction = SetupTransaction(mockContext);
 
         var handler = new SaveAxialCodesHandler(mediator, mockContext);
 
         var result = await handler.Handle(request, CancellationToken.None);
 
-        Assert.False(result.IsSuccess);
-        Assert.Equal(ErrorCode.InvalidRequest, result.ErrorCode);
-        await mockContext.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        Assert.True(result.IsSuccess);
+        Assert.True(targetResult.IsActive);
+        Assert.Null(Assert.Single(targetResult.AxialCodes).NegativeExampleTrace);
+        await mockContext.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

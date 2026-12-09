@@ -70,6 +70,7 @@ describe('InterpretationPanel', () => {
       callbacks?.onSuccess?.({
         axialCodingResultId: 'result-2',
         axialCodes: previousCodes,
+        safetyReview: { status: 'reviewed', flagged: false, concerns: [] },
       });
     });
     useGenerate.mockReturnValue({ mutate, isPending: false });
@@ -90,6 +91,7 @@ describe('InterpretationPanel', () => {
       axialCodingResultId: 'result-2',
       axialCodes: previousCodes,
       feedback: 'Preserve the original categories',
+      safetyReview: { status: 'reviewed', flagged: false, concerns: [] },
     });
   });
 

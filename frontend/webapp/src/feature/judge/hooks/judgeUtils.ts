@@ -1,8 +1,9 @@
 export type { JudgeTemplate } from '../../../shared/types/judgeTemplate';
-
+import type { OutputSafetyReview } from '../../../shared/types/outputSafety';
 
 export type JudgeCollection = {
   judgeCollectionId: string;
+  judgeTemplateId?: string | null;
   name: string;
   versionId: string;
   createdAt: string;
@@ -32,6 +33,7 @@ export type JudgeResult = {
   nRuns?: number | null; // how many times the item was judged
   isTie?: boolean;
   runs?: JudgeRun[] | null;
+  safetyReview?: OutputSafetyReview | null;
 };
 
 // One of the runs of the judge on the same item.
@@ -53,6 +55,7 @@ export type JudgeRunSummary = {
   trueCount: number;
   falseCount: number;
   failedCount: number;
+  templateVersionNumber?: number | null;
   feedback: string | null;
   averageConfidence?: number | null; // average confidence (0-1); null when no result has one
   averageConsistency?: number | null; // null for runs judged before consistency was measured

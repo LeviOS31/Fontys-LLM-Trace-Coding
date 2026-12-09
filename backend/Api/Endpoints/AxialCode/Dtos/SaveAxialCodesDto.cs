@@ -1,4 +1,4 @@
-namespace Api.Endpoints.AxialCode.Dtos;
+﻿namespace Api.Endpoints.AxialCode.Dtos;
 
 public sealed record SaveAxialCodesDto
 {

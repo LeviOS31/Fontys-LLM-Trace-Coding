@@ -2,7 +2,9 @@ using Judge.Data;
 using Judge.Data.Models;
 using JudgeTemplates.Contracts.Features.InternalGetJudgeTemplates;
 using Mediator;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
+using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
 using RawLLMOutputs.Contracts.Features.GetRawLLMOutput;
 using RawLLMOutputs.Contracts.Features.GetRawLLMOutputs;
 using Serilog;
@@ -13,6 +15,8 @@ using Shared.Llm;
 using System.ClientModel;
 using System.Diagnostics;
 using System.Net;
+using Shared.Models;
+using Shared.Services;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Traces.Contracts.Features.InternalGetTraceTranscripts;
@@ -87,6 +91,7 @@ public class JudgeTracesForAxialCodeHandler
                 TraceCollectionId = request.TraceCollectionId,
                 TraceCollectionIds = request.TraceCollectionIds,
                 TraceId = request.TraceId,
+                TraceIds = request.TraceIds,
             },
             cancellationToken
         );
@@ -99,9 +104,19 @@ public class JudgeTracesForAxialCodeHandler
 
         var tracesToJudge = request.TraceId.HasValue
             ? transcripts.Where(t => t.TraceId == request.TraceId.Value).ToList()
-            : request.TraceCollectionId.HasValue || request.TraceCollectionIds is { Length: > 0 }
+            : request.TraceIds is { Length: > 0 }
+                ? transcripts.Where(t => request.TraceIds.Contains(t.TraceId)).ToList()
+                : request.TraceCollectionId.HasValue || request.TraceCollectionIds is { Length: > 0 }
                 ? transcripts
                 : new List<TraceTranscriptViewModel>();
+
+        if (
+            request.TraceIds is { Length: > 0 }
+            && request.TraceIds.Distinct().Except(tracesToJudge.Select(trace => trace.TraceId)).Any()
+        )
+        {
+            return ErrorCode.EntityNotFound;
+        }
 
         var rawDataToJudgeList = new List<GetRawLLMOutputResponse>();
 
@@ -128,8 +143,38 @@ public class JudgeTracesForAxialCodeHandler
             return ErrorCode.EntityNotFound;
         }
 
+        var safetyReviewEnabledResult = await _mediator.Send(
+            new GetOutputSafetyReviewEnabledQuery
+            {
+                ProjectId = request.ProjectId,
+                UserId = request.UserId,
+            },
+            cancellationToken
+        );
+        if (safetyReviewEnabledResult.IsError)
+        {
+            return safetyReviewEnabledResult.ErrorCode!.Value;
+        }
+
+        var inputProblems = JudgeRunValidator.CheckInputs(
+            request.JudgeTemplateIds, //.Append(Guid.NewGuid()) to test the validator
+            templateResult.Value.JudgeTemplates.Select(t => t.JudgeTemplateId),
+            request.RawLLMOutputIds ?? [],
+            rawDataToJudgeList,
+            tracesToJudge
+        );
+        if (inputProblems.Count > 0)
+        {
+            Logger.Warning("Judge run rejected: {Problems}", inputProblems);
+            return ErrorCode.InvalidRequest;
+        }
+        if (templateResult.Value.JudgeTemplates.Length == 0)
+        {
+            return ErrorCode.InvalidRequest;
+        }
+
         // 4. Judge each trace
-        var resultsformatted = new List<List<TraceJudgeResultViewModel>>();
+        var resultsformatted = new List<(JudgeTemplateViewModel Template, List<TraceJudgeResultViewModel> Results)>();
         foreach (var judge in templateResult.Value.JudgeTemplates)
         {
             var results = new List<TraceJudgeResultViewModel>();
@@ -139,6 +184,7 @@ public class JudgeTracesForAxialCodeHandler
                     request.UserId,
                     judge.Content,
                     trace.Transcript,
+                    safetyReviewEnabledResult.Value,
                     cancellationToken
                 );
                 results.Add(
@@ -157,6 +203,7 @@ public class JudgeTracesForAxialCodeHandler
                     request.UserId,
                     judge.Content,
                     rawdata.Output,
+                    safetyReviewEnabledResult.Value,
                     cancellationToken
                 );
                 results.Add(
@@ -169,45 +216,123 @@ public class JudgeTracesForAxialCodeHandler
                 );
             }
 
-            resultsformatted.Add(results);
+            var expectedIds = tracesToJudge
+                .Select(t => t.TraceId)
+                .Concat(rawDataToJudgeList.Select(r => r.RawLLMOutputId))
+                .ToList();
+            var resultProblems = JudgeRunValidator.CheckResults(results, judge.JudgeTemplateId, expectedIds);
+            if (resultProblems.Count > 0)
+            {
+                Logger.Error("Judge output failed validation: {Problems}", resultProblems);
+                return ErrorCode.InvalidRequest;
+            }
+
+            resultsformatted.Add((judge, results));
         }
 
         // 5. Persist the run
-        JudgeCollection judgeCollection = new JudgeCollection
+        JudgeCollection? evaluationCollection = null;
+        if (request.IsEvaluation)
         {
-            JudgeCollectionId = new Guid(),
-            ProjectVersionId = request.ProjectVersionId,
-            CreatedAt = DateTime.UtcNow,
-            Name = $"Judge Collection {DateTime.UtcNow}",
-            IsEvaluation = request.IsEvaluation,
-        };
-
-        try
-        {
-            _dbContext.JudgeCollections.Add(judgeCollection);
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            evaluationCollection = new JudgeCollection
+            {
+                JudgeCollectionId = Guid.NewGuid(),
+                ProjectVersionId = request.ProjectVersionId,
+                CreatedAt = DateTimeOffset.UtcNow,
+                Name = $"Judge Collection {DateTimeOffset.UtcNow}",
+                IsEvaluation = true,
+            };
+            try
+            {
+                _dbContext.JudgeCollections.Add(evaluationCollection);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Error saving judge collection");
+                return ErrorCode.DatabaseError;
+            }
         }
-        catch (Exception ex)
-        {
-            Logger.Error(ex, "Error saving judge collection");
-            return ErrorCode.DatabaseError;
-        }
 
-        foreach (var judgeresults in resultsformatted)
+        Guid? firstCollectionId = null;
+        foreach (var (template, judgeResults) in resultsformatted)
         {
+            var judgeCollection = evaluationCollection;
+            if (!request.IsEvaluation)
+            {
+                judgeCollection = await _dbContext.JudgeCollections.FirstOrDefaultAsync(
+                    collection =>
+                        collection.ProjectVersionId == request.ProjectVersionId
+                        && !collection.IsEvaluation
+                        && collection.JudgeTemplateId == template.JudgeTemplateId,
+                    cancellationToken
+                );
+                if (judgeCollection is null)
+                {
+                    judgeCollection = new JudgeCollection
+                    {
+                        JudgeCollectionId = Guid.NewGuid(),
+                        ProjectVersionId = request.ProjectVersionId,
+                        JudgeTemplateId = template.JudgeTemplateId,
+                        CreatedAt = DateTimeOffset.UtcNow,
+                        Name = template.Name,
+                        IsEvaluation = false,
+                    };
+                    try
+                    {
+                        _dbContext.JudgeCollections.Add(judgeCollection);
+                        await _dbContext.SaveChangesAsync(cancellationToken);
+                    }
+                    catch (DbUpdateException ex)
+                    {
+                        _dbContext.Entry(judgeCollection).State = EntityState.Detached;
+                        Logger.Information(
+                            ex,
+                            "A concurrent judge run created collection for template {JudgeTemplateId}; reloading it",
+                            template.JudgeTemplateId
+                        );
+                        judgeCollection = await _dbContext.JudgeCollections.FirstOrDefaultAsync(
+                            collection =>
+                                collection.ProjectVersionId == request.ProjectVersionId
+                                && !collection.IsEvaluation
+                                && collection.JudgeTemplateId == template.JudgeTemplateId,
+                            cancellationToken
+                        );
+                        if (judgeCollection is null)
+                        {
+                            Logger.Error(ex, "Error saving judge collection for template {JudgeTemplateId}", template.JudgeTemplateId);
+                            return ErrorCode.DatabaseError;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex, "Error saving judge collection for template {JudgeTemplateId}", template.JudgeTemplateId);
+                        return ErrorCode.DatabaseError;
+                    }
+                }
+            }
+
+            if (judgeCollection is null)
+            {
+                Logger.Error("Could not resolve a judge collection for template {JudgeTemplateId}", template.JudgeTemplateId);
+                return ErrorCode.DatabaseError;
+            }
+
             var judgeRun = new JudgeRun
             {
                 JudgeRunId = Guid.NewGuid(),
                 JudgeCollectionId = judgeCollection.JudgeCollectionId,
-                ResultsJson = JsonSerializer.Serialize(judgeresults),
+                ResultsJson = JsonSerializer.Serialize(judgeResults),
                 CreatedAt = DateTimeOffset.UtcNow,
-                TotalCount = judgeresults.Count,
-                TrueCount = judgeresults.Count(r => r.Status == "Success" && r.Verdict == "True"),
-                FalseCount = judgeresults.Count(r => r.Status == "Success" && r.Verdict == "False"),
-                FailedCount = judgeresults.Count(r => r.Status == "Error"),
+                TotalCount = judgeResults.Count,
+                TrueCount = judgeResults.Count(r => r.Status == "Success" && r.Verdict == "True"),
+                FalseCount = judgeResults.Count(r => r.Status == "Success" && r.Verdict == "False"),
+                FailedCount = judgeResults.Count(r => r.Status == "Error"),
+                TemplateVersionNumber = template.VersionNumber,
             };
 
             judgeCollection.judgeRuns.Add(judgeRun);
+            firstCollectionId ??= judgeCollection.JudgeCollectionId;
 
             try
             {
@@ -222,7 +347,17 @@ public class JudgeTracesForAxialCodeHandler
             }
         }
 
-        return new JudgeTracesForAxialCodeResponse { JudgeCollectionId = judgeCollection.JudgeCollectionId, Results = resultsformatted };
+        if (!firstCollectionId.HasValue)
+        {
+            Logger.Error("No judge runs were persisted for project version {ProjectVersionId}", request.ProjectVersionId);
+            return ErrorCode.DatabaseError;
+        }
+
+        return new JudgeTracesForAxialCodeResponse
+        {
+            JudgeCollectionId = firstCollectionId.Value,
+            Results = resultsformatted.Select(item => item.Results),
+        };
     }
 
     /// <summary>One judge run: its parsed verdict and reasoning.</summary>
@@ -301,12 +436,14 @@ public class JudgeTracesForAxialCodeHandler
     /// <summary>
     /// Judges one trace or raw output <see cref="JudgeMetricsSettings.Runs"/> times with the same prompt: the
     /// majority is the verdict and the runs give the consistency. A random subset of the runs then gives the
-    /// confidence (see <see cref="VerdictConfidence"/>). TraceId, JudgeTemplateId and JudgingTrace are set by the caller.
+    /// confidence (see <see cref="VerdictConfidence"/>). When <paramref name="safetyReviewEnabled"/> is set, the stored
+    /// reasoning gets one safety review. TraceId, JudgeTemplateId and JudgingTrace are set by the caller.
     /// </summary>
     private async Task<TraceJudgeResultViewModel> JudgeItemAsync(
         Guid userId,
         string judgeInstructions,
         string content,
+        bool safetyReviewEnabled,
         CancellationToken cancellationToken
     )
     {
@@ -356,8 +493,12 @@ public class JudgeTracesForAxialCodeHandler
         var successfulRuns = runs.Where(r => !r.Outcome.IsError).Select(r => r.Outcome.Value).ToList();
         var confidence = await MeasureConfidenceAsync(chatClient, prompt, successfulRuns, metrics.Answer.Value, cancellationToken);
 
-        // The stored reasoning is the first run that gave the majority answer.
+        // The stored reasoning is the first run that gave the majority answer. The safety review checks that stored
+        // output once per item, not every run.
         var representative = successfulRuns.First(r => r.Result == metrics.Answer);
+        var safetyReview = safetyReviewEnabled
+            ? await LlmOutputSafetyReviewer.ReviewAsync(chatClient, representative.Reasoning, cancellationToken)
+            : null;
         return new TraceJudgeResultViewModel
         {
             TraceId = Guid.Empty,
@@ -373,6 +514,7 @@ public class JudgeTracesForAxialCodeHandler
             NRuns = metrics.Runs,
             IsTie = metrics.IsTie,
             Runs = runViewModels,
+            SafetyReview = safetyReview,
         };
     }
 

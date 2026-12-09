@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,6 +30,7 @@ public class EditProjectHandlerTests
                 UserId = new Guid("68DF6625-60EA-4E0A-8F29-29DE14197024"),
                 Name = "TestProject",
                 Description = "Beschrijving",
+                OutputSafetyReviewEnabled = false,
             },
         };
 
@@ -44,6 +45,7 @@ public class EditProjectHandlerTests
             ProjectId = new Guid("68DF6625-60EA-4E0A-8F29-29DE14197024"),
             Name = "Nieuwe naam",
             Description = "Nieuwe beschrijving",
+            OutputSafetyReviewEnabled = true,
         };
 
         // Act
@@ -55,6 +57,43 @@ public class EditProjectHandlerTests
         response.ProjectId.ShouldBe(request.ProjectId);
         response.Name.ShouldBe(request.Name);
         response.Description.ShouldBe(request.Description);
+        response.OutputSafetyReviewEnabled.ShouldBeTrue();
+        projects[0].OutputSafetyReviewEnabled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task WhenSafetySettingIsOmitted_PreservesExistingSetting()
+    {
+        var projects = new List<Project>
+        {
+            new()
+            {
+                ProjectId = new Guid("68DF6625-60EA-4E0A-8F29-29DE14197024"),
+                UserId = new Guid("68DF6625-60EA-4E0A-8F29-29DE14197024"),
+                Name = "TestProject",
+                Description = "Beschrijving",
+                OutputSafetyReviewEnabled = true,
+            },
+        };
+        var context = Substitute.For<ProjectDbContext>(new DbContextOptionsBuilder<ProjectDbContext>().Options);
+        var mockSet = projects.BuildMockDbSet();
+        context.Projects.Returns(mockSet);
+        var handler = new EditProjectHandler(context);
+
+        var result = await handler.Handle(
+            new EditProjectRequest
+            {
+                UserId = projects[0].UserId,
+                ProjectId = projects[0].ProjectId,
+                Name = "Renamed",
+                Description = "Updated description",
+            },
+            CancellationToken.None
+        );
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.OutputSafetyReviewEnabled.ShouldBeTrue();
+        projects[0].OutputSafetyReviewEnabled.ShouldBeTrue();
     }
 
     [Fact]

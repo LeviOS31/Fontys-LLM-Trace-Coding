@@ -24,7 +24,7 @@ type Props = {
 
 export default function JudgeTraceDialog({ projectId, versionId, traceId, onClose }: Props) {
 const contentQuery = useQuery({
-  queryKey: ['judgeTraceContent', projectId, versionId, traceId],
+  queryKey: ['judgeTraceDialogContent', projectId, versionId, traceId],
   queryFn: async ({ signal }) => {
     try {
       return {

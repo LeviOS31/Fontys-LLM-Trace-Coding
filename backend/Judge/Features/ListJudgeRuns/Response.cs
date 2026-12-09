@@ -15,6 +15,7 @@ public record JudgeRunSummaryViewModel
     public required int TrueCount { get; init; }
     public required int FalseCount { get; init; }
     public required int FailedCount { get; init; }
+    public int? TemplateVersionNumber { get; init; }
     public string? Feedback { get; init; }
 
     /// <summary>Average confidence (0-1) over results that have one; null when none do.</summary>

@@ -56,6 +56,7 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
                     TrueCount = r.TrueCount,
                     FalseCount = r.FalseCount,
                     FailedCount = r.FailedCount,
+                    TemplateVersionNumber = r.TemplateVersionNumber,
                 })
                 .ToListAsync(cancellationToken);
 
@@ -73,6 +74,7 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
                         TrueCount = r.TrueCount,
                         FalseCount = r.FalseCount,
                         FailedCount = r.FailedCount,
+                        TemplateVersionNumber = r.TemplateVersionNumber,
                         AverageConfidence = confidences.Count == 0 ? null : confidences.Average(),
                         AverageConsistency = consistencies.Count == 0 ? null : consistencies.Average(),
                         InconsistentCount = consistencies.Count(c => c < 1),

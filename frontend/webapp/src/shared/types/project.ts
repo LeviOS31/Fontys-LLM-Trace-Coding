@@ -10,6 +10,7 @@ export interface Project {
   userId: string;
   name: string;
   description: string;
+  outputSafetyReviewEnabled: boolean;
   versions: Version[];
   assessmentCriteria: AssessmentCriterion[];
 }

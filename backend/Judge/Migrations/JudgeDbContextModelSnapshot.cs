@@ -34,6 +34,9 @@ namespace Judge.Migrations
                     b.Property<bool>("IsEvaluation")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("JudgeTemplateId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
@@ -42,6 +45,10 @@ namespace Judge.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("JudgeCollectionId");
+
+                    b.HasIndex("ProjectVersionId", "JudgeTemplateId")
+                        .IsUnique()
+                        .HasFilter("\"IsEvaluation\" = false AND \"JudgeTemplateId\" IS NOT NULL");
 
                     b.ToTable("JudgeCollections");
                 });
@@ -71,6 +78,9 @@ namespace Judge.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("TemplateVersionNumber")
+                        .HasColumnType("integer");
+
                     b.Property<int>("TotalCount")
                         .HasColumnType("integer");
 
@@ -84,6 +94,38 @@ namespace Judge.Migrations
                     b.ToTable("JudgeRuns");
                 });
 
+            modelBuilder.Entity("Judge.Data.Models.JudgedTraceFeedback", b =>
+                {
+                    b.Property<Guid>("FeedbackId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JudgeRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JudgeTemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ReasoningFeedback")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ReasoningFeedbackText")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TraceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("VerdictFeedback")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("FeedbackId");
+
+                    b.HasIndex("JudgeRunId");
+
+                    b.ToTable("JudgeTraceFeedbacks");
+                });
+
             modelBuilder.Entity("Judge.Data.Models.JudgeRun", b =>
                 {
                     b.HasOne("Judge.Data.Models.JudgeCollection", "JudgeCollection")
@@ -95,9 +137,25 @@ namespace Judge.Migrations
                     b.Navigation("JudgeCollection");
                 });
 
+            modelBuilder.Entity("Judge.Data.Models.JudgedTraceFeedback", b =>
+                {
+                    b.HasOne("Judge.Data.Models.JudgeRun", "judgeRun")
+                        .WithMany("judgedTraceFeedbacks")
+                        .HasForeignKey("JudgeRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("judgeRun");
+                });
+
             modelBuilder.Entity("Judge.Data.Models.JudgeCollection", b =>
                 {
                     b.Navigation("judgeRuns");
+                });
+
+            modelBuilder.Entity("Judge.Data.Models.JudgeRun", b =>
+                {
+                    b.Navigation("judgedTraceFeedbacks");
                 });
 #pragma warning restore 612, 618
         }

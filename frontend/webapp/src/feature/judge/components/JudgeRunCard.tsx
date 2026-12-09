@@ -66,6 +66,11 @@ export default function JudgeRunCard({ run, onSelect, onDelete, onFeedback }: Pr
                 <Text as="p" size="3" weight="bold">
                   {run.name ?? 'Judge run'}
                 </Text>
+                {run.templateVersionNumber != null && (
+                  <Badge color="blue" variant="soft" size="1" mt="1">
+                    Template v{run.templateVersionNumber}
+                  </Badge>
+                )}
                 <Text as="p" size="1" color="gray" mt="1">
                   {formatDate(run.createdAt)}
                 </Text>

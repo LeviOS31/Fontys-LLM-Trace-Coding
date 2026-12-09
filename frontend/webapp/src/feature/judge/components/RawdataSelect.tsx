@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Checkbox, Flex, Popover, Text, TextField } from '@radix-ui/themes';
 import { ChevronDown, Search } from 'lucide-react';
 import type { RawData } from '../hooks/rawDataUtils';
-import { BASE_URL } from '../../../shared/api/axialCode';
+import { BASE_URL } from '../../../shared/api/api';
 
 type Props = {
   projectId?: string;
@@ -63,7 +63,7 @@ export default function Judgerawdataselect({ projectId, versionId, onChange }: P
 
   const triggerLabel =
     selectedIds.length === 0
-      ? 'Select Raw data'
+      ? 'Select raw llm data'
       : selectedIds.length === 1
         ? (rawdatas.find((t) => t.rawLLMOutputId === selectedIds[0])?.name ?? '1 selected')
         : `${selectedIds.length} Raw data selected`;

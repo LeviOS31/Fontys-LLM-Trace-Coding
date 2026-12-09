@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,6 +53,7 @@ public class CreateProjectHandler : IRequestHandler<CreateProjectRequest, Result
                 ProjectId = project.ProjectId,
                 Name = project.Name,
                 Description = project.Description,
+                OutputSafetyReviewEnabled = project.OutputSafetyReviewEnabled,
             };
         }
 

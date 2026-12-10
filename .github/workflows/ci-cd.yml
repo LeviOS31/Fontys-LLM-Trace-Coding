@@ -40,7 +40,7 @@ concurrency:
 
 env:
   DOTNET_VERSION: "10.0.x"
-  NODE_VERSION: "24"
+  NODE_VERSION: "22"
   REGISTRY: ghcr.io
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"

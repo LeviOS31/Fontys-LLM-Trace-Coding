@@ -65,39 +65,7 @@ public class SaveAxialCodesHandler : IRequestHandler<SaveAxialCodesRequest, Resu
             }
             var targetWasActive = targetResult.IsActive;
 
-            var negativeExamples = request.NegativeExamples.ToList();
             var axialCodes = targetResult.AxialCodes.ToList();
-
-            if (
-                negativeExamples.Select(example => example.AxialCodeId).Distinct().Count()
-                != negativeExamples.Count
-            )
-            {
-                return ErrorCode.InvalidRequest;
-            }
-
-            var examplesById = negativeExamples.ToDictionary(example => example.AxialCodeId);
-
-            foreach (var axialCode in axialCodes)
-            {
-                if (!examplesById.TryGetValue(axialCode.AxialCodeId, out var example))
-                {
-                    continue;
-                }
-
-                if (
-                    string.IsNullOrWhiteSpace(example.Trace)
-                    || example.Trace.Length > AxialCode.MaxExampleTraceLength
-                    || string.IsNullOrWhiteSpace(example.Reasoning)
-                    || example.Reasoning.Length > AxialCode.MaxExampleReasoningLength
-                )
-                {
-                    return ErrorCode.InvalidRequest;
-                }
-
-                axialCode.NegativeExampleTrace = example.Trace.Trim();
-                axialCode.NegativeExampleReasoning = example.Reasoning.Trim();
-            }
 
             // When the target becomes the approved result, it replaces every other result of this version:
             // the previously approved one and any draft that was never approved. Saving an already approved

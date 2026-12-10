@@ -116,12 +116,6 @@ public static class AxialCodeEndpoints
                         ProjectVersionId = projectVersionId,
                         AxialCodingResultId = axialCodingResultId,
                         UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get from claims
-                        NegativeExamples = dto.NegativeExamples.Select(example => new NegativeExampleUpdate
-                        {
-                            AxialCodeId = example.AxialCodeId,
-                            Trace = example.Trace,
-                            Reasoning = example.Reasoning,
-                        }),
                     };
 
                     var result = await mediator.Send(request);

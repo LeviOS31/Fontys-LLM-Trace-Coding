@@ -489,6 +489,18 @@ export default function JudgeEvaluation({
                     {submissionError}
                   </Text>
                 )}
+                {isEditing && (
+                  <Flex justify="end">
+                    <Button
+                      type="button"
+                      variant="solid"
+                      disabled={!canSubmitFeedback}
+                      onClick={() => void submitFeedback()}
+                    >
+                      Submit feedback
+                    </Button>
+                  </Flex>
+                )}
               </Flex>
               </Box>
               {!isEditing && (

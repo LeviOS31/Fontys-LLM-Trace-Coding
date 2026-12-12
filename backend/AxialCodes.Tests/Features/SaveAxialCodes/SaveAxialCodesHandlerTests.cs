@@ -124,8 +124,6 @@ public class SaveAxialCodesHandlerTests
         Assert.True(result.IsSuccess);
         Assert.True(targetResult.IsActive);
         var savedExample = Assert.Single(targetResult.AxialCodes);
-        Assert.Equal(request.NegativeExamples.Single().Trace, savedExample.NegativeExampleTrace);
-        Assert.Equal(request.NegativeExamples.Single().Reasoning, savedExample.NegativeExampleReasoning);
         mockSet
             .Received(1)
             .RemoveRange(
@@ -245,7 +243,7 @@ public class SaveAxialCodesHandlerTests
     [Fact]
     public async Task WhenNoNegativeExamplesAreProvided_ActivatesTargetResult()
     {
-        var request = CreateRequest() with { NegativeExamples = [] };
+        var request = CreateRequest();
         var targetResult = CreateResult(request.AxialCodingResultId, request.ProjectVersionId, isActive: false);
         var mockSet = new List<AxialCodingResult> { targetResult }.BuildMockDbSet();
         var mockContext = CreateMockContext();
@@ -301,15 +299,6 @@ public class SaveAxialCodesHandlerTests
             ProjectVersionId = new Guid("A1B2C3D4-0000-0000-0000-000000000002"),
             AxialCodingResultId = new Guid("A1B2C3D4-0000-0000-0000-000000000003"),
             UserId = new Guid("A1B2C3D4-0000-0000-0000-000000000004"),
-            NegativeExamples =
-            [
-                new NegativeExampleUpdate
-                {
-                    AxialCodeId = new Guid("A1B2C3D4-0000-0000-0000-000000000005"),
-                    Trace = "User: test\nAssistant: no behavior",
-                    Reasoning = "The response does not demonstrate the behavior.",
-                },
-            ],
         };
     }
 

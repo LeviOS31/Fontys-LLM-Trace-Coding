@@ -10,7 +10,7 @@ namespace Projects.Data.Models
         public required Guid CriteriaId { get; init; }
         public required Guid ProjectId { get; init; }
         public Project project { get; init; }
-        public required string Criteria { get; init; }
+        public required string Criteria { get; set; }
     }
 
     internal sealed class AssessmentCriteriaEntityConfiguration : IEntityTypeConfiguration<AssessmentCriteria>

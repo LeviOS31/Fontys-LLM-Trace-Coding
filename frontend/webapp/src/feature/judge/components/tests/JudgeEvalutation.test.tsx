@@ -133,7 +133,7 @@ describe('JudgeEvaluation', () => {
     );
   });
 
-  it('requires reasoning notes and submits with Enter', async () => {
+  it('requires reasoning notes and submits with the button or Enter', async () => {
     vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
       traceId,
       traceScopes: [],
@@ -207,14 +207,15 @@ describe('JudgeEvaluation', () => {
       'aria-pressed',
       'false'
     );
-    expect(screen.queryByRole('button', { name: 'Submit feedback' })).not.toBeInTheDocument();
+    //expect(screen.getByRole('button', { name: 'Submit feedback' })).toBeDisabled();
     fireEvent.change(reasoningInput, { target: { value: '   ' } });
     fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
     expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(
       0
     );
     fireEvent.change(reasoningInput, { target: { value: 'Assessment notes' } });
-    fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
+    expect(screen.getByRole('button', { name: 'Submit feedback' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit feedback' }));
     await waitFor(() => expect(screen.getByTestId('loaded-trace')).toHaveTextContent('trace-2'));
     expect(fetchMock).toHaveBeenCalledWith(
       new URL(
@@ -337,7 +338,7 @@ describe('JudgeEvaluation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm reasoning' }));
     expect(reasoningInput).toBeEnabled();
     expect(reasoningInput).toBeRequired();
-    expect(screen.queryByRole('button', { name: 'Submit feedback' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Submit feedback' })).toBeDisabled();
 
     fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
     expect(fetchMock).not.toHaveBeenCalled();

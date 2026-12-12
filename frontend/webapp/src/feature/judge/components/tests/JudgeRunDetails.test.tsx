@@ -347,4 +347,17 @@ describe('JudgeRunDetails', () => {
       expect(screen.queryByRole('button', { name: /Copied/ })).not.toBeInTheDocument();
     });
   });
+
+  it('shows average consistency, inconsistent results and average confidence when the run has them', () => {
+    renderDetails({ run: { ...run, averageConsistency: 0.867, inconsistentCount: 1, averageConfidence: 0.834 } });
+    expect(statValue('Average consistency')).toBe('87%');
+    expect(statValue('Inconsistent results')).toBe('1');
+    expect(statValue('Average confidence')).toBe('83%');
+  });
+
+  it('hides the metric stats for runs judged before they were measured', () => {
+    renderDetails();
+    expect(screen.queryByText('Average consistency')).not.toBeInTheDocument();
+    expect(screen.queryByText('Average confidence')).not.toBeInTheDocument();
+  });
 });

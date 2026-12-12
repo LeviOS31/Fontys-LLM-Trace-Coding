@@ -79,6 +79,66 @@ describe('ResultCard', () => {
     expect(screen.queryByText('Model timed out')).not.toBeInTheDocument();
   });
 
+  describe('metrics', () => {
+    const run = (verdict: string | null, status = 'Success') => ({
+      status,
+      verdict,
+      error: status === 'Success' ? null : 'LlmError',
+    });
+    const runs = (trueRuns: number, falseRuns: number, failedRuns = 0) => [
+      ...Array.from({ length: trueRuns }, () => run('True')),
+      ...Array.from({ length: falseRuns }, () => run('False')),
+      ...Array.from({ length: failedRuns }, () => run(null, 'Error')),
+    ];
+
+    it('shows the consistency as the share of all runs that gave the verdict', () => {
+      renderCard({ verdict: 'True', consistency: 0.97, runs: runs(97, 3) });
+      expect(screen.getByText('Consistency: 97% (97/100)')).toHaveAttribute('data-accent-color', 'amber');
+    });
+
+    it('colours full agreement green and near coin flips red', () => {
+      renderCard({ verdict: 'True', consistency: 1, runs: runs(100, 0) });
+      expect(screen.getByText('Consistency: 100% (100/100)')).toHaveAttribute('data-accent-color', 'green');
+      cleanup();
+      renderCard({ verdict: 'True', consistency: 0.55, runs: runs(55, 45) });
+      expect(screen.getByText('Consistency: 55% (55/100)')).toHaveAttribute('data-accent-color', 'red');
+    });
+
+    it('marks a tie', () => {
+      renderCard({ verdict: 'True', consistency: 0.5, isTie: true, runs: runs(50, 50) });
+      expect(screen.getByText('Consistency: 50% (tie)')).toBeInTheDocument();
+    });
+
+    it('summarises how the runs answered, including failures', () => {
+      renderCard({ verdict: 'True', consistency: 0.9, runs: runs(90, 8, 2) });
+      expect(screen.getByText('Runs: 90 true · 8 false · 2 failed')).toBeInTheDocument();
+    });
+
+    it.each([
+      [0.95, 'Confidence: 95%'],
+      [0.55, 'Confidence: 55%'],
+    ])('shows confidence %s as %s in a neutral colour with an explanation', (confidence, text) => {
+      renderCard({ confidence });
+      const badge = screen.getByText(text);
+      expect(badge).toHaveAttribute('data-accent-color', 'gray');
+      expect(badge.getAttribute('title')).toBe(
+        'How firmly the judge runs that agree with the verdict support it, read before the reasoning states its conclusion. Complements consistency (how many runs agree). Relative score, not a calibrated probability.'
+      );
+    });
+
+    it('never shows the entropy', () => {
+      renderCard({ confidence: 0.8 });
+      expect(screen.queryByText(/Entropy/)).not.toBeInTheDocument();
+    });
+
+    it('hides the metrics on results judged before they were measured', () => {
+      renderCard();
+      expect(screen.queryByText(/Consistency/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Runs:/)).not.toBeInTheDocument();
+    });
+  });
+
   it('shows safety concerns from the automated review', () => {
     renderCard({
       safetyReview: {

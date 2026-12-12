@@ -128,4 +128,20 @@ describe('JudgeRunCard', () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
   });
+
+  it('shows the average consistency when the run has one', () => {
+    renderCard({ averageConsistency: 0.92 });
+    expect(screen.getByText('92% consistent')).toHaveAttribute('data-accent-color', 'amber');
+  });
+
+  it('shows the average confidence when the run has one', () => {
+    renderCard({ averageConfidence: 0.62 });
+    expect(screen.getByText('62% confidence')).toHaveAttribute('data-accent-color', 'gray');
+  });
+
+  it('hides the metric badges for runs judged before they were measured', () => {
+    renderCard();
+    expect(screen.queryByText(/consistent/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/confidence/)).not.toBeInTheDocument();
+  });
 });

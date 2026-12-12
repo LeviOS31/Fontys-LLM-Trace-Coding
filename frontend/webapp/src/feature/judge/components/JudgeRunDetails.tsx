@@ -4,8 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, Copy, Sparkles } from 'lucide-react';
 import { getEvaluatedTraceIds } from '../../../shared/api/judgeFeedback';
 import {
+  formatConfidence,
+  formatConsistency,
   formatDate,
   formatPercent,
+  hasValue,
   statsFromCounts,
   type JudgeResult,
   type JudgeRunListItem,
@@ -81,6 +84,10 @@ export default function JudgeRunDetails({
   };
 
   const stats = statsFromCounts(run);
+  const showConfidence = hasValue(run.averageConfidence);
+  const showConsistency = hasValue(run.averageConsistency);
+  // 4 base stats, 2 for consistency and 1 for confidence: 6 stats fit 3 columns, otherwise 4.
+  const statCount = 4 + (showConsistency ? 2 : 0) + (showConfidence ? 1 : 0);
   const rawJson = JSON.stringify({ judgeRunId: run.judgeRunId, results }, null, 2);
 
   const copyJson = async () => {
@@ -163,7 +170,7 @@ export default function JudgeRunDetails({
       <Box>
         <SectionHead title="Summary" />
         <Card>
-          <Grid columns={{ initial: '2', sm: '4' }} gap="4">
+          <Grid columns={{ initial: '2', sm: statCount % 3 === 0 ? '3' : '4' }} gap="4">
             <SummaryStat label="Results" value={stats.total} />
             <SummaryStat
               label="Verdict true"
@@ -174,6 +181,18 @@ export default function JudgeRunDetails({
               value={`${stats.falseCount} (${formatPercent(stats.falseRate)})`}
             />
             <SummaryStat label="Failed" value={stats.failedCount} />
+            {showConsistency && (
+              <>
+                <SummaryStat
+                  label="Average consistency"
+                  value={formatConsistency(run.averageConsistency!)}
+                />
+                <SummaryStat label="Inconsistent results" value={run.inconsistentCount ?? 0} />
+              </>
+            )}
+            {showConfidence && (
+              <SummaryStat label="Average confidence" value={formatConfidence(run.averageConfidence!)} />
+            )}
           </Grid>
         </Card>
       </Box>

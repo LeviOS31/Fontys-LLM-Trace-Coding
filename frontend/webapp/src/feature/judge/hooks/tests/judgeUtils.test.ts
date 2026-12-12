@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest';
 import {
+  agreementLabel,
+  consistencyColor,
+  formatConfidence,
+  formatConsistency,
   formatDate,
   formatPercent,
+  hasValue,
   isJudgeResponse,
   isOk,
   isTrue,
+  runBreakdown,
   statsFromCounts,
   type JudgeResult,
 } from '../judgeUtils';
@@ -111,5 +116,43 @@ describe('formatDate', () => {
   it('formats an ISO date in the en-US style', () => {
     // Midday UTC keeps the day within 14/15 January for every timezone offset.
     expect(formatDate('2025-01-15T12:00:00Z')).toMatch(/Jan 1[45], 2025/);
+  });
+});
+
+describe('metric helpers', () => {
+  const run = (verdict: string | null, status = 'Success') => ({ status, verdict, error: null });
+
+  it('treats only numbers as having a value', () => {
+    expect(hasValue(0)).toBe(true);
+    expect(hasValue(null)).toBe(false);
+    expect(hasValue(undefined)).toBe(false);
+  });
+
+  it('colours consistency: green only when every run agreed', () => {
+    expect(consistencyColor(1)).toBe('green');
+    expect(consistencyColor(0.99)).toBe('amber');
+    expect(consistencyColor(0.6)).toBe('amber');
+    expect(consistencyColor(0.59)).toBe('red');
+  });
+
+  it('formats confidence and consistency as whole percentages', () => {
+    expect(formatConfidence(0.834)).toBe('83%');
+    expect(formatConsistency(0.666)).toBe('67%');
+  });
+
+  it('counts the runs that gave the verdict out of all runs', () => {
+    expect(
+      agreementLabel(
+        result({ verdict: 'False', runs: [run('False'), run('true'), run('false'), run(null, 'Error')] })
+      )
+    ).toBe('2/4');
+    expect(agreementLabel(result())).toBeNull();
+  });
+
+  it('breaks the runs down by answer', () => {
+    expect(runBreakdown(result({ runs: [run('True'), run('false'), run(null, 'Error'), run('True')] }))).toBe(
+      '2 true · 1 false · 1 failed'
+    );
+    expect(runBreakdown(result())).toBeNull();
   });
 });

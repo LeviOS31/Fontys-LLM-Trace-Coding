@@ -9,7 +9,6 @@ public class GenerateAxialCodingResultRequest : IRequest<Result<GenerateAxialCod
     public required Guid ProjectId { get; init; }
     public required Guid ProjectVersionId { get; init; }
     public required Guid UserId { get; init; }
-
     public required string? Feedback { get; init; }
     public required IEnumerable<AxialCodeViewModel>? AxialCodes { get; init; }
 }

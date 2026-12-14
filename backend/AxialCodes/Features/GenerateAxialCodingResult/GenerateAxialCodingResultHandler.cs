@@ -1431,7 +1431,7 @@ public class GenerateAxialCodingResultHandler
     }
 
     // Utility
-    private static string LoadPrompt(string resourceName)
+    public static string LoadPrompt(string resourceName)
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName);
         if (stream == null)

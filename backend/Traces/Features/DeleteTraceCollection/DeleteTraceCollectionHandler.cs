@@ -48,24 +48,31 @@ public class DeleteTraceCollectionHandler
             return resultGetProject.ErrorCode;
         }
 
-        var collectionQuery = _tracesDbContext.TraceCollections.Where(collection =>
-            collection.TraceCollectionId == request.TraceCollectionId
-        );
-        if (request.ProjectVersionId.HasValue)
+        IQueryable<TraceCollection> GetCollectionQuery()
         {
-            collectionQuery = collectionQuery.Where(collection =>
-                collection.ProjectVersionId == request.ProjectVersionId.Value
+            var query = _tracesDbContext.TraceCollections.Where(collection =>
+                collection.TraceCollectionId == request.TraceCollectionId
             );
-        }
-        if (request.JudgeOnlyOnly)
-        {
-            collectionQuery = collectionQuery.Where(collection => collection.IsJudgeOnly);
+            if (request.ProjectVersionId.HasValue)
+            {
+                query = query.Where(collection =>
+                    collection.ProjectVersionId == request.ProjectVersionId.Value
+                );
+            }
+            if (request.JudgeOnlyOnly)
+            {
+                query = query.Where(collection => collection.IsJudgeOnly);
+            }
+
+            return query;
         }
 
         TraceCollection? traceCollection;
         try
         {
-            traceCollection = await collectionQuery.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+            traceCollection = await GetCollectionQuery()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(cancellationToken);
             if (traceCollection == null)
             {
                 Logger.Warning("Trace Collection {TraceCollectionId} not found", request.TraceCollectionId);
@@ -82,7 +89,7 @@ public class DeleteTraceCollectionHandler
 
         try
         {
-            changes = await collectionQuery.ExecuteDeleteAsync(cancellationToken);
+            changes = await GetCollectionQuery().ExecuteDeleteAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is DbUpdateException or DbException or InvalidOperationException)
         {

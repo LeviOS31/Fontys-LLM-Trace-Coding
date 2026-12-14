@@ -96,9 +96,11 @@ export default function RunJudgePanel({
             )}
             <div style={{ gridArea: '1 / 1', pointerEvents: 'none' }}>
               <TraceCollectionSelect
+                key={`${projectId ?? ''}-${versionId ?? ''}-${mode}`}
                 projectId={projectId}
                 versionId={versionId}
                 onChange={onCollectionChange}
+                uploadOnly={mode === 'testing'}
               />
             </div>
           </div>

@@ -33,13 +33,19 @@ const EMPTY_TOTALS: JudgeRunTotals = {
   failedCount: 0,
 };
 
+function getSavedMode(storageKey: string | null): JudgeMode {
+  if (!storageKey || typeof window === 'undefined') return 'run';
+  return window.localStorage.getItem(storageKey) === 'testing' ? 'testing' : 'run';
+}
+
 export default function JudgePage() {
   const { id: projectId, versionId } = useParams<PageParams>();
+  const modeStorageKey = projectId && versionId ? `judge-mode:${projectId}:${versionId}` : null;
 
   const [templates, setTemplates] = useState<JudgeTemplate[]>([]);
   const [templateIds, setTemplateIds] = useState<string[]>([]);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
-  const [mode, setMode] = useState<JudgeMode>('run');
+  const [mode, setMode] = useState<JudgeMode>(() => getSavedMode(modeStorageKey));
   const [selectedTraceCollectionIds, setSelectedTraceCollectionIds] = useState<string[]>([]);
 
   const [rawdatas] = useState<RawData[]>([]);
@@ -58,6 +64,10 @@ export default function JudgePage() {
 
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<RunError | null>(null);
+
+  useEffect(() => {
+    setMode(getSavedMode(modeStorageKey));
+  }, [modeStorageKey]);
 
   const collectionListUrl = useCallback(() => {
     const url = new URL(
@@ -207,8 +217,7 @@ export default function JudgePage() {
     ...summary,
     name:
       templates.find(
-        (template) =>
-          template.id.toLowerCase() === summary.judgeTemplateId?.toLowerCase()
+        (template) => template.id.toLowerCase() === summary.judgeTemplateId?.toLowerCase()
       )?.name ?? null,
   }));
   const selectedRun = runs.find((run) => run.judgeRunId === selectedRunId) ?? null;
@@ -225,7 +234,7 @@ export default function JudgePage() {
     setRunning(true);
     setError(null);
 
-    console.log("selected raw data files: ", rawDataIds);
+    console.log('selected raw data files: ', rawDataIds);
 
     try {
       const url = new URL(`/v1/projects/${projectId}/versions/${versionId}/judge`, BASE_URL);
@@ -435,7 +444,10 @@ export default function JudgePage() {
         mode={mode}
         onModeChange={(m) => {
           setMode(m);
+          if (modeStorageKey) window.localStorage.setItem(modeStorageKey, m);
           setTemplateIds([]);
+          setSelectedTraceCollectionIds([]);
+          setRawDataIds([]);
           setSelectedCollectionId(null);
           setSelectedRunId(null);
         }}
@@ -443,7 +455,11 @@ export default function JudgePage() {
         versionId={versionId}
         onCollectionChange={setSelectedTraceCollectionIds}
         onRun={runJudge}
-        canRun={!running && selectedTemplates.length > 0 && (selectedTraceCollectionIds.length > 0 || rawDataIds.length > 0)}
+        canRun={
+          !running &&
+          selectedTemplates.length > 0 &&
+          (selectedTraceCollectionIds.length > 0 || rawDataIds.length > 0)
+        }
         loading={running}
         error={error}
         selectedTemplates={selectedTemplates}

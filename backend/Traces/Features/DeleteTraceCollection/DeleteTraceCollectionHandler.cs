@@ -48,13 +48,31 @@ public class DeleteTraceCollectionHandler
             return resultGetProject.ErrorCode;
         }
 
+        IQueryable<TraceCollection> GetCollectionQuery()
+        {
+            var query = _tracesDbContext.TraceCollections.Where(collection =>
+                collection.TraceCollectionId == request.TraceCollectionId
+            );
+            if (request.ProjectVersionId.HasValue)
+            {
+                query = query.Where(collection =>
+                    collection.ProjectVersionId == request.ProjectVersionId.Value
+                );
+            }
+            if (request.JudgeOnlyOnly)
+            {
+                query = query.Where(collection => collection.IsJudgeOnly);
+            }
+
+            return query;
+        }
+
         TraceCollection? traceCollection;
         try
         {
-            traceCollection = await _tracesDbContext.TraceCollections.AsNoTracking().FirstOrDefaultAsync(
-                tc => tc.TraceCollectionId == request.TraceCollectionId,
-                cancellationToken
-            );
+            traceCollection = await GetCollectionQuery()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(cancellationToken);
             if (traceCollection == null)
             {
                 Logger.Warning("Trace Collection {TraceCollectionId} not found", request.TraceCollectionId);
@@ -71,9 +89,7 @@ public class DeleteTraceCollectionHandler
 
         try
         {
-            changes = await _tracesDbContext
-                .TraceCollections.Where(x => x.TraceCollectionId == request.TraceCollectionId)
-                .ExecuteDeleteAsync(cancellationToken);
+            changes = await GetCollectionQuery().ExecuteDeleteAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is DbUpdateException or DbException or InvalidOperationException)
         {

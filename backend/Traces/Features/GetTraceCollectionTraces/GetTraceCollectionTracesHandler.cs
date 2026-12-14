@@ -50,6 +50,7 @@ public class GetTraceCollectionTracesHandler
                 .Where(trace =>
                     trace.TraceCollectionId == query.TraceCollectionId
                     && trace.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                    && !trace.TraceCollection.IsJudgeOnly
                 )
                 .Include(trace => trace.TraceScopes)
                     .ThenInclude(scope => scope.TraceScopeSpans)

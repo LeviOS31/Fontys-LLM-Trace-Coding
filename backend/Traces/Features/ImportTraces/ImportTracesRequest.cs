@@ -13,6 +13,7 @@ public record ImportTracesRequest : IRequest<Result<ImportTracesResponse>>
     public required Guid UserId { get; init; }
     public required string Name { get; init; }
     public required IFormFile File { get; init; }
+    public bool IsJudgeOnly { get; init; }
 }
 
 public sealed class ImportTracesRequestValidator : AbstractValidator<ImportTracesRequest>

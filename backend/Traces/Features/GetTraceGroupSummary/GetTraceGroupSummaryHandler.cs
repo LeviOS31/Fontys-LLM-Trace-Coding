@@ -55,7 +55,10 @@ public class GetTraceGroupSummaryHandler
         try
         {
             IQueryable<Trace> filteredTraces = _tracesDbContext.Traces
-                .Where(trace => trace.TraceCollection.ProjectVersionId == query.ProjectVersionId);
+                .Where(trace =>
+                    trace.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                    && !trace.TraceCollection.IsJudgeOnly
+                );
 
             if (query.Filters is { Count: > 0 })
             {
@@ -72,9 +75,9 @@ public class GetTraceGroupSummaryHandler
                 // .ThenBy(group => group.Traces.OrderBy(t => t.TraceId))
                 .Skip((query.Page - 1) * query.PageSize)
                 .Take(query.PageSize)
-                .Include(group => group.Traces)
+                .Include(group => group.Traces.Where(trace => !trace.TraceCollection.IsJudgeOnly))
                     .ThenInclude(trace => trace.TraceCollection)
-                .Include(group => group.Traces)
+                .Include(group => group.Traces.Where(trace => !trace.TraceCollection.IsJudgeOnly))
                     .ThenInclude(trace => trace.TraceScopes)
                         .ThenInclude(scope => scope.TraceScopeSpans)
                 .ToListAsync(cancellationToken);

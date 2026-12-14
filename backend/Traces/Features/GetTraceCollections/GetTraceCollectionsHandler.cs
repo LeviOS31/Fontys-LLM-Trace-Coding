@@ -45,13 +45,22 @@ public class GetTraceCollectionsHandler : IRequestHandler<GetTraceCollectionsQue
         try
         {
             traceCollections = await _tracesDbContext
-                .TraceCollections.Where(tc => tc.ProjectVersionId == request.VersionId)
+                .TraceCollections.Where(tc =>
+                    tc.ProjectVersionId == request.VersionId
+                    && (
+                        request.JudgeOnlyOnly
+                            ? tc.IsJudgeOnly
+                            : request.IncludeJudgeOnly || !tc.IsJudgeOnly
+                    )
+                )
+                .OrderByDescending(tc => tc.CreatedAt)
                 .Select(tc => new TraceCollectionOverview
                 {
                     TraceCollectionId = tc.TraceCollectionId,
                     Name = tc.Name,
                     TracersCount = tc.Traces.Count,
                     CreatedAt = tc.CreatedAt,
+                    IsJudgeOnly = tc.IsJudgeOnly,
                 })
                 .ToListAsync(cancellationToken);
         }

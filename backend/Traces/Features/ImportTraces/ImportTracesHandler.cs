@@ -98,6 +98,11 @@ public class ImportTracesHandler : IRequestHandler<ImportTracesRequest, Result<I
 
         try
         {
+            if (request.IsJudgeOnly)
+            {
+                await ReplaceExistingJudgeOnlyCollections(request.ProjectVersionId, cancellationToken);
+            }
+
             traceCollection = await CreateTraceCollection(request, cancellationToken);
             ImportTracesInCollection(result.Value, traceCollection);
             await _tracesDbContext.SaveChangesAsync(cancellationToken);
@@ -128,6 +133,46 @@ public class ImportTracesHandler : IRequestHandler<ImportTracesRequest, Result<I
         };
     }
 
+    private async Task ReplaceExistingJudgeOnlyCollections(
+        Guid projectVersionId,
+        CancellationToken cancellationToken
+    )
+    {
+        var existingCollectionIds = await _tracesDbContext
+            .TraceCollections.Where(collection =>
+                collection.ProjectVersionId == projectVersionId && collection.IsJudgeOnly
+            )
+            .Select(collection => collection.TraceCollectionId)
+            .ToArrayAsync(cancellationToken);
+
+        if (existingCollectionIds.Length == 0)
+        {
+            return;
+        }
+
+        var existingTraceGroupIds = await _tracesDbContext
+            .Traces.Where(trace =>
+                existingCollectionIds.Contains(trace.TraceCollectionId) && trace.TraceGroupId != null
+            )
+            .Select(trace => trace.TraceGroupId!.Value)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
+
+        await _tracesDbContext
+            .TraceCollections.Where(collection => existingCollectionIds.Contains(collection.TraceCollectionId))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        if (existingTraceGroupIds.Length > 0)
+        {
+            await _tracesDbContext
+                .TraceGroups.Where(group =>
+                    existingTraceGroupIds.Contains(group.TraceGroupId)
+                    && !_tracesDbContext.Traces.Any(trace => trace.TraceGroupId == group.TraceGroupId)
+                )
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+    }
+
     private async ValueTask<TraceCollection> CreateTraceCollection(
         ImportTracesRequest request,
         CancellationToken cancellationToken
@@ -139,6 +184,7 @@ public class ImportTracesHandler : IRequestHandler<ImportTracesRequest, Result<I
             ProjectVersionId = request.ProjectVersionId,
             Name = request.Name,
             CreatedAt = DateTime.UtcNow,
+            IsJudgeOnly = request.IsJudgeOnly,
             Traces = new List<Trace>(),
         };
 

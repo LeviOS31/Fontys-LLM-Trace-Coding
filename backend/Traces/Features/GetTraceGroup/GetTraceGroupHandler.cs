@@ -54,15 +54,28 @@ public class GetTraceGroupHandler : IRequestHandler<GetTraceGroupQuery, Result<G
         try
         {
             traceGroup = await _tracesDbContext
-                .TraceGroups.Include(g => g.Traces)
+                .TraceGroups
+                .Include(g => g.Traces.Where(t =>
+                    t.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                    && !t.TraceCollection.IsJudgeOnly
+                ))
                     .ThenInclude(t => t.TraceCollection)
-                .Include(g => g.Traces)
+                .Include(g => g.Traces.Where(t =>
+                    t.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                    && !t.TraceCollection.IsJudgeOnly
+                ))
                     .ThenInclude(t => t.TraceResources)
-                .Include(g => g.Traces)
+                .Include(g => g.Traces.Where(t =>
+                    t.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                    && !t.TraceCollection.IsJudgeOnly
+                ))
                     .ThenInclude(t => t.TraceScopes)
                         .ThenInclude(s => s.TraceScopeSpans)
                             .ThenInclude(span => span.SpanAttributes)
-                .Include(g => g.Traces)
+                .Include(g => g.Traces.Where(t =>
+                    t.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                    && !t.TraceCollection.IsJudgeOnly
+                ))
                     .ThenInclude(t => t.TraceScopes)
                         .ThenInclude(s => s.TraceScopeSpans)
                             .ThenInclude(span => span.SpanEvents)
@@ -70,7 +83,10 @@ public class GetTraceGroupHandler : IRequestHandler<GetTraceGroupQuery, Result<G
                 .FirstOrDefaultAsync(
                     g =>
                         g.TraceGroupId == query.TraceGroupId
-                        && g.Traces.Any(t => t.TraceCollection.ProjectVersionId == query.ProjectVersionId),
+                        && g.Traces.Any(t =>
+                            t.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                            && !t.TraceCollection.IsJudgeOnly
+                        ),
                     cancellationToken
                 );
         }
@@ -91,7 +107,10 @@ public class GetTraceGroupHandler : IRequestHandler<GetTraceGroupQuery, Result<G
             TraceGroupId = traceGroup.TraceGroupId,
             TraceGroupType = traceGroup.TraceGroupType.ToString(),
             Traces = traceGroup
-                .Traces.Where(t => t.TraceCollection.ProjectVersionId == query.ProjectVersionId)
+                .Traces.Where(t =>
+                    t.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                    && !t.TraceCollection.IsJudgeOnly
+                )
                 .Select(trace => new TraceDetailView
                 {
                     TraceId = trace.TraceId,

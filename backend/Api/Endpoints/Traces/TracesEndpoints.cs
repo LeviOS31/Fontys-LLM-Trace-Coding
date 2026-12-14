@@ -122,7 +122,13 @@ public static class TracesEndpoints
 
         app.MapGet(
                 "/v1/projects/{projectId:guid}/versions/{versionId:guid}/traces/collections",
-                async Task<IResult> (Guid projectId, Guid versionId, IMediator mediator) =>
+                async Task<IResult> (
+                    Guid projectId,
+                    Guid versionId,
+                    IMediator mediator,
+                    bool includeJudgeOnly = false,
+                    bool judgeOnlyOnly = false
+                ) =>
                 {
                     var result = await mediator.Send(
                         new GetTraceCollectionsQuery
@@ -130,6 +136,8 @@ public static class TracesEndpoints
                             ProjectId = projectId,
                             UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get from claims
                             VersionId = versionId,
+                            IncludeJudgeOnly = includeJudgeOnly,
+                            JudgeOnlyOnly = judgeOnlyOnly,
                         }
                     );
 
@@ -137,6 +145,65 @@ public static class TracesEndpoints
                 }
             )
             .WithTags("Traces");
+
+        app.MapPost(
+                "/v1/projects/{projectId:guid}/versions/{versionId:guid}/judge-traces",
+                async (
+                    [FromForm] ImportTracesDto dto,
+                    Guid projectId,
+                    Guid versionId,
+                    IMediator mediator,
+                    CancellationToken cancellationToken
+                ) =>
+                {
+                    var result = await mediator.Send(
+                        new ImportTracesRequest
+                        {
+                            ProjectId = projectId,
+                            ProjectVersionId = versionId,
+                            UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get from claims
+                            Name = dto.Name,
+                            File = dto.File,
+                            IsJudgeOnly = true,
+                        },
+                        cancellationToken
+                    );
+
+                    return result.ToHttpResult();
+                }
+            )
+            .Accepts<ImportTracesDto>("multipart/form-data")
+            .DisableAntiforgery()
+            .WithTags("Traces")
+            .WithSummary("Upload traces for Judge evaluation only");
+
+        app.MapDelete(
+                "/v1/projects/{projectId:guid}/versions/{versionId:guid}/judge-traces/{collectionId:guid}",
+                async Task<IResult> (
+                    Guid projectId,
+                    Guid versionId,
+                    Guid collectionId,
+                    IMediator mediator,
+                    CancellationToken cancellationToken
+                ) =>
+                {
+                    var result = await mediator.Send(
+                        new DeleteTraceCollectionRequest
+                        {
+                            ProjectId = projectId,
+                            ProjectVersionId = versionId,
+                            TraceCollectionId = collectionId,
+                            JudgeOnlyOnly = true,
+                            UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get from claims
+                        },
+                        cancellationToken
+                    );
+
+                    return result.ToHttpResult();
+                }
+            )
+            .WithTags("Traces")
+            .WithSummary("Delete the saved Judge-only trace file");
 
         app.MapDelete(
                 "/v1/projects/{projectId:guid}/versions/{versionId:guid}/traces/collections/{collectionId:guid}",

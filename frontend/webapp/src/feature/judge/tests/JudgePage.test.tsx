@@ -21,6 +21,8 @@ vi.mock('../components/JudgeRunPanel.tsx', () => ({
     templates,
     onTemplateChange,
     onCollectionChange,
+    mode,
+    onModeChange,
     onRun,
     canRun,
     loading,
@@ -29,6 +31,8 @@ vi.mock('../components/JudgeRunPanel.tsx', () => ({
     templates: JudgeTemplate[];
     onTemplateChange: (ids: string[]) => void;
     onCollectionChange: (ids: string[]) => void;
+    mode: 'testing' | 'run';
+    onModeChange: (mode: 'testing' | 'run') => void;
     onRun: () => void;
     canRun: boolean;
     loading: boolean;
@@ -46,6 +50,8 @@ vi.mock('../components/JudgeRunPanel.tsx', () => ({
         Pick trace collections
       </button>
       <button onClick={() => onCollectionChange([])}>Clear trace collections</button>
+      <span data-testid="judge-mode">{mode}</span>
+      <button onClick={() => onModeChange('testing')}>Use test templates</button>
       <button disabled={!canRun} onClick={onRun}>
         Run
       </button>
@@ -144,10 +150,38 @@ vi.mock('../components/JudgeRunDetails.tsx', () => ({
 }));
 
 const templates: JudgeTemplate[] = [
-  { id: 't4', axialCodeId: 'a1', name: 'Reliability (old)', isDeprecated: true, description: 'd1', template: 'prompt 1' },
-  { id: 't1', axialCodeId: 'a1', name: 'Reliability', isDeprecated: false, description: 'd2', template: 'prompt 2' },
-  { id: 't2', axialCodeId: 'a2', name: 'Latency', isDeprecated: false, description: 'd3', template: 'prompt 3' },
-  { id: 't3', axialCodeId: 'a3', name: 'Retired', isDeprecated: true, description: 'd4', template: 'prompt 4' },
+  {
+    id: 't4',
+    axialCodeId: 'a1',
+    name: 'Reliability (old)',
+    isDeprecated: true,
+    description: 'd1',
+    template: 'prompt 1',
+  },
+  {
+    id: 't1',
+    axialCodeId: 'a1',
+    name: 'Reliability',
+    isDeprecated: false,
+    description: 'd2',
+    template: 'prompt 2',
+  },
+  {
+    id: 't2',
+    axialCodeId: 'a2',
+    name: 'Latency',
+    isDeprecated: false,
+    description: 'd3',
+    template: 'prompt 3',
+  },
+  {
+    id: 't3',
+    axialCodeId: 'a3',
+    name: 'Retired',
+    isDeprecated: true,
+    description: 'd4',
+    template: 'prompt 4',
+  },
 ];
 
 const makeCollection = (id: string, name: string): JudgeCollection => ({
@@ -158,7 +192,7 @@ const makeCollection = (id: string, name: string): JudgeCollection => ({
   runCount: 1,
   traceCount: 2,
   succesCount: 3,
-  failCount: 4
+  failCount: 4,
 });
 
 const makeRun = (id: string): JudgeRunSummary => ({
@@ -199,6 +233,7 @@ function respond({ status = 200, body = {}, reject }: Reply) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   collectionReply = {
     body: { judgeCollections: [makeCollection('collection-1', 'Judge Collection 1')] },
   };
@@ -265,6 +300,17 @@ const pickSelection = () => {
 };
 
 describe('JudgePage', () => {
+  it('restores Test templates mode after reloading the page', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Use test templates' }));
+    expect(screen.getByTestId('judge-mode')).toHaveTextContent('testing');
+
+    cleanup();
+    renderPage();
+
+    expect(await screen.findByTestId('judge-mode')).toHaveTextContent('testing');
+  });
+
   it('redirects to not-found if the project/version route parameters are absent', () => {
     renderPage('/judge');
     expect(screen.getByText('Not found')).toBeInTheDocument();
@@ -389,7 +435,9 @@ describe('JudgePage', () => {
     listReply = { body: { judgeRuns: [], totals: makeTotals(0) } };
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Reliability (run-1)' }));
 
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reliability (run-1)' })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Reliability (run-1)' })).not.toBeInTheDocument()
+    );
     expect(screen.getByTestId('overview')).toBeInTheDocument();
     const [[deleteUrl]] = callsWithMethod('DELETE');
     expect(String(deleteUrl)).toBe(

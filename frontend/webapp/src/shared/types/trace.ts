@@ -94,6 +94,7 @@ export interface TraceCollectionOverview {
   name: string;
   tracersCount: number;
   createdAt: string;
+  isJudgeOnly?: boolean;
 }
 
 export interface Trace {

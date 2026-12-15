@@ -114,6 +114,7 @@ public class GetAxialCodesHandlerTests
         {
             new()
             {
+                FromAssessmentCriteria = false,
                 AxialCodingResultId = resultId,
                 AxialCodingResult = null,
                 AxialCodeId = Guid.NewGuid(),
@@ -180,6 +181,7 @@ public class GetAxialCodesHandlerTests
             [
                 new AxialCode
                 {
+                    FromAssessmentCriteria = false,
                     AxialCodingResultId = resultId,
                     AxialCodingResult = null,
                     AxialCodeId = axialCodeId,

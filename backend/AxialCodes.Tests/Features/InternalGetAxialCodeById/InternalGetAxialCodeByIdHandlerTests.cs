@@ -107,6 +107,7 @@ public class InternalGetAxialCodeByIdHandlerTests
         var traceIds = new List<Guid> { Guid.NewGuid(), Guid.NewGuid() };
         var axialCode = new AxialCode
         {
+            FromAssessmentCriteria = false,
             AxialCodingResultId = Guid.NewGuid(),
             AxialCodingResult = null,
             AxialCodeId = request.AxialCodeId,
@@ -145,6 +146,7 @@ public class InternalGetAxialCodeByIdHandlerTests
             AxialCodingResultId = Guid.NewGuid(),
             AxialCodingResult = null,
             AxialCodeId = request.AxialCodeId,
+            FromAssessmentCriteria = false,
             Label = "Latest draft",
             Description = "A code in the latest draft",
             TraceIds = [],

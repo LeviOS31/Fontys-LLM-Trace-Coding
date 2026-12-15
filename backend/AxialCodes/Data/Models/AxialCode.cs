@@ -18,6 +18,9 @@ public class AxialCode
         public required string Description { get; init; }
         public required ICollection<Guid> TraceIds { get; init; }
 
+        // Whether this axial code was generated from assessment criteria, or from open codes.
+        public required bool FromAssessmentCriteria { get; set; }
+
         // Why this axial code was created, based on its grouped open codes. Null for results generated before it existed.
         public string? Rationale { get; init; }
 
@@ -31,8 +34,8 @@ public class AxialCode
         public string? NegativeExampleTrace { get; set; }
         public string? NegativeExampleReasoning { get; set; }
 
-        // Why each grouped open code belongs to this axial code.
-        public ICollection<AxialCodeOpenCodeJustification> OpenCodeJustifications { get; init; } = [];
+    // Why each grouped open code belongs to this axial code.
+    public ICollection<AxialCodeOpenCodeJustification> OpenCodeJustifications { get; init; } = [];
 
         public string? Feedback { get; set; }
 }

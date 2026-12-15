@@ -16,7 +16,10 @@
 
   <ItemGroup>
 	 <EmbeddedResource Include="Resources\Prompts\*.txt" />
-     <EmbeddedResource Include="..\JudgeTemplates\Resources\JudgeTemplate\EmptyJudgeTemplate.txt"
-                    Link="Resources\Prompts\JudgePrompt.txt" />
+     <EmbeddedResource Include="..\JudgeTemplates\Resources\JudgeTemplate\EmptyJudgeTemplate.txt" Link="Resources\Prompts\JudgePrompt.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Features\GenerateAxialCodeForAssessment\" />
   </ItemGroup>
 </Project>

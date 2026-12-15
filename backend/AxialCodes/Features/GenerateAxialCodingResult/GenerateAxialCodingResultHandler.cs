@@ -1,15 +1,12 @@
-using System.Data.Common;
-using System.Reflection;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using AxialCodes.Data;
 using AxialCodes.Data.Models;
+using FluentValidation.Internal;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
-using Serilog;
+using Projects.Contracts.Features.GetAllAssessmentCriteriaOfProject;
 using Projects.Contracts.Features.GetOutputSafetyReviewEnabled;
+using Serilog;
 using Settings.Contracts.Features.GetLlmConfig;
 using Shared;
 using Shared.Builders;
@@ -17,8 +14,14 @@ using Shared.Interfaces;
 using Shared.Llm;
 using Shared.Models;
 using Shared.Services;
+using System.Data.Common;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Traces.Contracts.Features.GetTrace;
 using Traces.Contracts.Features.GetVersionOpencode;
+using static Projects.Contracts.Features.GetAllAssessmentCriteriaOfProject.GetAllAssessmentCriteriaOfProjectResponse;
 
 namespace AxialCodes.Features.GenerateAxialCodingResult;
 
@@ -62,7 +65,7 @@ public class GenerateAxialCodingResultHandler
     private readonly IMediator _mediator;
     private readonly IChatClientBuilder _chatClientBuilder;
 
-    private static readonly JsonSerializerOptions LlmJsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions LlmJsonOptions = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString};
 
     public GenerateAxialCodingResultHandler(
         AxialCodeDbContext dbContext,
@@ -111,6 +114,19 @@ public class GenerateAxialCodingResultHandler
             return safetyReviewEnabledResult.ErrorCode!.Value;
         }
 
+        var getAssessmentCriteriaResult = await _mediator.Send(
+            new GetAllAssessmentCriteriaOfProjectQuery
+            {
+                ProjectId = request.ProjectId
+            },
+            cancellationToken
+        );
+
+        if (getAssessmentCriteriaResult.IsError)
+        {
+            return getAssessmentCriteriaResult.ErrorCode!;
+        }
+
         // LLM call -> create axial codes
         Result<IEnumerable<AxialCode>> axialCodeGenerationResult;
         if (string.IsNullOrWhiteSpace(request.Feedback) || request.AxialCodes == null || !request.AxialCodes.Any())
@@ -120,6 +136,7 @@ public class GenerateAxialCodingResultHandler
                 request.ProjectId,
                 request.ProjectVersionId,
                 getOpenCodesResult.Value.Opencodes,
+                getAssessmentCriteriaResult.Value.criteriaList,
                 cancellationToken
             );
         }
@@ -130,6 +147,7 @@ public class GenerateAxialCodingResultHandler
                 request.ProjectId,
                 request.ProjectVersionId,
                 getOpenCodesResult.Value.Opencodes,
+                getAssessmentCriteriaResult.Value.criteriaList,
                 request.Feedback,
                 request.AxialCodes,
                 cancellationToken
@@ -444,7 +462,7 @@ public class GenerateAxialCodingResultHandler
     private sealed record OpenCodeLlmItem
     {
         [JsonPropertyName("openCodeId")]
-        public required int OpenCodeId { get; init; }
+        public required string OpenCodeId { get; init; }
 
         [JsonPropertyName("openCode")]
         public required string? OpenCode { get; init; }
@@ -465,10 +483,10 @@ public class GenerateAxialCodingResultHandler
         public required string JudgeGuidelines { get; init; }
 
         [JsonPropertyName("positiveExampleOpenCodeId")]
-        public required int PositiveExampleOpenCodeId { get; init; }
+        public required string PositiveExampleOpenCodeId { get; init; }
 
         [JsonPropertyName("openCodeIds")]
-        public required ICollection<int> OpenCodeIds { get; init; }
+        public required ICollection<string> OpenCodeIds { get; init; }
 
         [JsonPropertyName("evidence")]
         public required ICollection<AxialCodeEvidenceLlmItem> Evidence { get; init; }
@@ -489,13 +507,13 @@ public class GenerateAxialCodingResultHandler
         public string? JudgeGuidelines { get; init; }
 
         [JsonPropertyName("openCodeIds")]
-        public required ICollection<int> OpenCodeIds { get; init; }
+        public required ICollection<string> OpenCodeIds { get; init; }
     }
 
     private sealed record AxialCodeEvidenceLlmItem
     {
         [JsonPropertyName("openCodeId")]
-        public required int OpenCodeId { get; init; }
+        public required string OpenCodeId { get; init; }
 
         [JsonPropertyName("quote")]
         public required string Quote { get; init; }
@@ -532,11 +550,19 @@ public class GenerateAxialCodingResultHandler
         Guid projectId,
         Guid projectVersionId,
         IEnumerable<GetVersionOpencodeResponse.OpencodeViewModel> opencodeViewModels,
+        IEnumerable<AssessmentCriteria> assessmentCriteria,
         CancellationToken cancellationToken
     )
     {
+        var assessmentCriteriaMapping = BuildAssessmentCriterionMapping(assessmentCriteria);
         var mapping = BuildOpenCodeMapping(opencodeViewModels, out var openCodesPayload);
-        var openCodesJson = JsonSerializer.Serialize(openCodesPayload);
+        var openCodesJson = JsonSerializer.Serialize(
+            new
+            {
+                openCodes = openCodesPayload,
+                assessmentCriteria,
+            }
+        );
         var messages = new List<ChatMessage>
         {
             new(ChatRole.System, _axialCodingPrompt.Value),
@@ -548,6 +574,7 @@ public class GenerateAxialCodingResultHandler
             projectVersionId,
             messages,
             mapping,
+            assessmentCriteriaMapping,
             openCodesPayload,
             cancellationToken
         );
@@ -558,11 +585,13 @@ public class GenerateAxialCodingResultHandler
         Guid projectId,
         Guid projectVersionId,
         IEnumerable<GetVersionOpencodeResponse.OpencodeViewModel> opencodeViewModels,
+        IEnumerable<AssessmentCriteria> assessmentCriteria,
         string feedback,
         IEnumerable<AxialCodeViewModel> previousAxialCodes,
         CancellationToken cancellationToken
     )
     {
+        var assessmentCriteriaMapping = BuildAssessmentCriterionMapping(assessmentCriteria);
         var mapping = BuildOpenCodeMapping(opencodeViewModels, out var openCodesPayload);
         var previousAxialCodesPayload = previousAxialCodes.Select(axial => new PreviousAxialCodeLlmItem
         {
@@ -572,13 +601,14 @@ public class GenerateAxialCodingResultHandler
             JudgeGuidelines = axial.JudgeGuidelines,
             OpenCodeIds = axial
                 .TraceIds.Select(id => mapping.FirstOrDefault(kvp => kvp.Value == id).Key)
-                .Where(id => id > 0)
+                .Where(id => id != null)
                 .ToArray(),
         });
         var userPrompt = JsonSerializer.Serialize(
             new
             {
                 openCodes = openCodesPayload,
+                assessmentCriteria = assessmentCriteriaMapping,
                 previousAxialCodes = previousAxialCodesPayload,
                 feedback,
             }
@@ -594,6 +624,7 @@ public class GenerateAxialCodingResultHandler
             projectVersionId,
             messages,
             mapping,
+            assessmentCriteriaMapping,
             openCodesPayload,
             cancellationToken
         );
@@ -604,7 +635,8 @@ public class GenerateAxialCodingResultHandler
         Guid projectId,
         Guid projectVersionId,
         List<ChatMessage> messages,
-        Dictionary<int, Guid> mapping,
+        Dictionary<string, Guid> mapping,
+        Dictionary<string, Guid> assessmentCriteriaMapping,
         List<OpenCodeLlmItem> openCodesPayload,
         CancellationToken cancellationToken
     )
@@ -633,7 +665,8 @@ public class GenerateAxialCodingResultHandler
             }
 
             var parsedCandidates = parsedResult.Value.ToList();
-            var validationResult = ValidateGroundedAxialCodes(parsedCandidates, mapping, openCodesPayload);
+
+            var validationResult = ValidateGroundedAxialCodes(parsedCandidates, mapping, assessmentCriteriaMapping, openCodesPayload);
             if (validationResult.IsError)
             {
                 lastError = validationResult.ErrorCode;
@@ -677,7 +710,7 @@ public class GenerateAxialCodingResultHandler
         foreach (var index in supported.OrderBy(i => i))
         {
             var candidate = candidates[index];
-            acceptedAxialCodes.Add(BuildAxialCode(candidate, mapping));
+            acceptedAxialCodes.Add(BuildAxialCode(candidate, mapping, assessmentCriteriaMapping));
         }
 
         return Result.Success<IEnumerable<AxialCode>>(acceptedAxialCodes);
@@ -685,10 +718,13 @@ public class GenerateAxialCodingResultHandler
 
     private static AxialCode BuildAxialCode(
         AxialCodeLlmItem candidate,
-        Dictionary<int, Guid> mapping
+        Dictionary<string, Guid> mapping,
+        Dictionary<string, Guid> assessmentCriteriaMapping
     )
     {
         var axialCodeId = Guid.NewGuid();
+
+        bool fromassessmentCriteria = candidate.OpenCodeIds.Any(id => assessmentCriteriaMapping.ContainsKey(id));
 
         return new AxialCode
         {
@@ -697,6 +733,8 @@ public class GenerateAxialCodingResultHandler
             Description = candidate.Description.Trim(),
             Rationale = candidate.Rationale.Trim(),
             JudgeGuidelines = candidate.JudgeGuidelines.Trim(),
+
+            FromAssessmentCriteria = fromassessmentCriteria,
 
             PositiveExampleTrace = null,
             PositiveExampleReasoning = null,
@@ -721,20 +759,34 @@ public class GenerateAxialCodingResultHandler
         };
     }
 
-    private static Dictionary<int, Guid> BuildOpenCodeMapping(
+    private static Dictionary<string, Guid> BuildOpenCodeMapping(
         IEnumerable<GetVersionOpencodeResponse.OpencodeViewModel> opencodeViewModels,
         out List<OpenCodeLlmItem> openCodesPayload
     )
     {
         openCodesPayload = [];
-        var mapping = new Dictionary<int, Guid>();
+        var mapping = new Dictionary<string, Guid>();
         var index = 1;
         foreach (var openCode in opencodeViewModels)
         {
-            mapping[index] = openCode.TraceId;
-            openCodesPayload.Add(new OpenCodeLlmItem { OpenCodeId = index, OpenCode = openCode.OpenCode });
+            mapping[index.ToString()] = openCode.TraceId;
+            openCodesPayload.Add(new OpenCodeLlmItem { OpenCodeId = index.ToString(), OpenCode = openCode.OpenCode });
             index++;
         }
+        return mapping;
+    }
+
+    private static Dictionary<string, Guid> BuildAssessmentCriterionMapping(
+        IEnumerable<AssessmentCriteria> assessmentCriteria
+    )
+    {
+        var mapping = new Dictionary<string, Guid>();
+
+        foreach (var criterion in assessmentCriteria)
+        {
+            mapping[criterion.CriterionId.ToString()] = criterion.CriterionId;
+        }
+
         return mapping;
     }
 
@@ -771,7 +823,8 @@ public class GenerateAxialCodingResultHandler
 
     private static Result<bool> ValidateGroundedAxialCodes(
         IEnumerable<AxialCodeLlmItem> axialCodes,
-        Dictionary<int, Guid> mapping,
+        Dictionary<string, Guid> mapping,
+        Dictionary<string, Guid> assessmentCriteriaMapping,
         IEnumerable<OpenCodeLlmItem> openCodes
     )
     {
@@ -798,30 +851,33 @@ public class GenerateAxialCodingResultHandler
                 return ErrorCode.LlmError;
             }
 
-            if (axialCode.OpenCodeIds.Any(id => !mapping.ContainsKey(id)))
+            if (axialCode.OpenCodeIds.Any(id => !mapping.ContainsKey(id)) && axialCode.OpenCodeIds.Any(id => !assessmentCriteriaMapping.ContainsKey(id)))
             {
-                Logger.Warning("Generated axial code referenced one or more unknown open-code IDs");
+                Logger.Warning("Generated axial code referenced one or more unknown open-code or assessment criterion IDs");
                 return ErrorCode.LlmError;
             }
 
-            if (!axialCode.OpenCodeIds.Contains(axialCode.PositiveExampleOpenCodeId))
+            if (axialCode.OpenCodeIds.Any(id => !assessmentCriteriaMapping.ContainsKey(id)) && !axialCode.OpenCodeIds.Contains(axialCode.PositiveExampleOpenCodeId))
             {
                 Logger.Warning("Generated axial code picked a positive example that is not one of its open codes");
                 return ErrorCode.LlmError;
             }
 
-            var evidenceById = new Dictionary<int, string>();
+            var evidenceById = new Dictionary<string, string>();
             foreach (var evidence in axialCode.Evidence)
             {
-                if (
-                    evidence == null
-                    || !axialCode.OpenCodeIds.Contains(evidence.OpenCodeId)
-                    || string.IsNullOrWhiteSpace(evidence.Quote)
-                    || string.IsNullOrWhiteSpace(evidence.Justification)
-                    || !evidenceById.TryAdd(evidence.OpenCodeId, evidence.Quote)
-                )
+                if (axialCode.OpenCodeIds.Any(id => !assessmentCriteriaMapping.ContainsKey(id)))
                 {
-                    return ErrorCode.LlmError;
+                    if (
+                        evidence == null
+                        || !axialCode.OpenCodeIds.Contains(evidence.OpenCodeId)
+                        || string.IsNullOrWhiteSpace(evidence.Quote)
+                        || string.IsNullOrWhiteSpace(evidence.Justification)
+                        || !evidenceById.TryAdd(evidence.OpenCodeId, evidence.Quote)
+                    )
+                    {
+                        return ErrorCode.LlmError;
+                    }
                 }
 
                 var normalizedQuote = NormalizeForMatch(evidence.Quote);
@@ -927,7 +983,7 @@ public class GenerateAxialCodingResultHandler
         Guid projectVersionId,
         IReadOnlyList<AxialCodeLlmItem> axialCodes,
         HashSet<int> indices,
-        Dictionary<int, Guid> mapping,
+        Dictionary<string, Guid> mapping,
         Dictionary<Guid, IReadOnlyList<TraceMessage>?> traceCache,
         CancellationToken cancellationToken
     )
@@ -1007,7 +1063,7 @@ public class GenerateAxialCodingResultHandler
         Guid projectVersionId,
         AxialCodeLlmItem candidate,
         List<OpenCodeLlmItem> openCodes,
-        Dictionary<int, Guid> mapping,
+        Dictionary<string, Guid> mapping,
         Dictionary<Guid, IReadOnlyList<TraceMessage>?> traceCache,
         CancellationToken cancellationToken
     )

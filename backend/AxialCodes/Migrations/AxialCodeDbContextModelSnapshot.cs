@@ -38,14 +38,14 @@ namespace AxialCodes.Migrations
                     b.Property<string>("Feedback")
                         .HasColumnType("text");
 
+                    b.Property<bool>("FromAssessmentCriteria")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("JudgeGuidelines")
                         .HasColumnType("text");
 
                     b.Property<string>("Label")
                         .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("Rationale")
                         .HasColumnType("text");
 
                     b.Property<string>("NegativeExampleReasoning")
@@ -63,6 +63,9 @@ namespace AxialCodes.Migrations
                     b.Property<string>("PositiveExampleTrace")
                         .HasMaxLength(1100)
                         .HasColumnType("character varying(1100)");
+
+                    b.Property<string>("Rationale")
+                        .HasColumnType("text");
 
                     b.PrimitiveCollection<Guid[]>("TraceIds")
                         .IsRequired()

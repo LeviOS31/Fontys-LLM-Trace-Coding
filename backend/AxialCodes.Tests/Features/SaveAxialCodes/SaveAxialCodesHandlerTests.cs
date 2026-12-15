@@ -325,6 +325,7 @@ public class SaveAxialCodesHandlerTests
                     Label = "Test",
                     Description = "Test",
                     TraceIds = [],
+                    FromAssessmentCriteria = false,
                 },
             ],
         };

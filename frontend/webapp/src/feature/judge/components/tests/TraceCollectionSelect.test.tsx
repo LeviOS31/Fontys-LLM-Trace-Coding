@@ -35,6 +35,7 @@ describe('TraceCollectionSelect', () => {
       createdAt: '2026-12-14T00:00:00Z',
     });
     const onChange = vi.fn();
+    const onReviewUploadedTraces = vi.fn();
 
     const { container } = render(
       <Theme>
@@ -42,6 +43,7 @@ describe('TraceCollectionSelect', () => {
           projectId="project-1"
           versionId="version-1"
           onChange={onChange}
+          onReviewUploadedTraces={onReviewUploadedTraces}
           uploadOnly
         />
       </Theme>
@@ -67,6 +69,8 @@ describe('TraceCollectionSelect', () => {
     expect(
       await screen.findByText('Using saved Judge trace file: Judge traces - traces.jsonl')
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Judge uploaded traces' }));
+    expect(onReviewUploadedTraces).toHaveBeenCalledOnce();
   });
 
   it('does not show Judge-only uploads when disabled', () => {

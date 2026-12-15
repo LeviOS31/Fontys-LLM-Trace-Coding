@@ -1,5 +1,15 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Badge, Box, Button, Dialog, Flex, ScrollArea, Text, TextArea } from '@radix-ui/themes';
+import {
+  Badge,
+  Box,
+  Button,
+  Dialog,
+  Flex,
+  Progress,
+  ScrollArea,
+  Text,
+  TextArea,
+} from '@radix-ui/themes';
 import { useQuery } from '@tanstack/react-query';
 import {
   editJudgeTraceFeedback,
@@ -58,7 +68,7 @@ export default function JudgeEvaluation({
     const firstUnevaluatedIndex = results.findIndex(
       (result) => !evaluatedTraceIds.has(result.traceId)
     );
-    return firstUnevaluatedIndex === -1 ? results.length : firstUnevaluatedIndex;
+    return firstUnevaluatedIndex === -1 ? results.length - 1 : firstUnevaluatedIndex;
   });
   const [reasoningInput, setReasoningInput] = useState(savedFeedback?.reasoningFeedbackText ?? '');
   const [verdictReview, setVerdictReview] = useState<'correct' | 'incorrect' | null>(
@@ -72,8 +82,10 @@ export default function JudgeEvaluation({
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const selectedResult = results[currentIndex];
   const traceId = selectedResult?.traceId ?? '';
-  const isEditing =
-    !initialTraceId || !evaluatedTraceIds.has(initialTraceId) || hasEnteredEditMode;
+  const isEditing = !evaluatedTraceIds.has(traceId) || hasEnteredEditMode;
+  const currentSavedFeedback = traceId === initialTraceId ? savedFeedback : undefined;
+  const evaluatedCount = results.filter((result) => evaluatedTraceIds.has(result.traceId)).length;
+  const progressValue = results.length === 0 ? 0 : (evaluatedCount / results.length) * 100;
   const canSubmitFeedback =
     selectedResult !== undefined &&
     isEditing &&
@@ -109,13 +121,21 @@ export default function JudgeEvaluation({
   });
 
   useEffect(() => {
-    const feedback = savedFeedback ?? savedFeedbackQuery.data;
+    setHasEnteredEditMode(false);
+    setReasoningInput('');
+    setVerdictReview(null);
+    setReasoningReview(null);
+    setSubmissionError(null);
+  }, [traceId]);
+
+  useEffect(() => {
+    const feedback = currentSavedFeedback ?? savedFeedbackQuery.data;
     if (!feedback || isEditing) return;
 
     setReasoningInput(feedback.reasoningFeedbackText);
     setVerdictReview(feedback.verdictFeedback ? 'correct' : 'incorrect');
     setReasoningReview(feedback.reasoningFeedback ? 'accepted' : 'rejected');
-  }, [isEditing, savedFeedback, savedFeedbackQuery.data]);
+  }, [currentSavedFeedback, isEditing, savedFeedbackQuery.data]);
 
   const trace = contentQuery.data;
   const llmMessages = useMemo(() => (trace ? getLlmMessages([trace]) : []), [trace]);
@@ -138,15 +158,23 @@ export default function JudgeEvaluation({
       return;
     }
 
-    const nextIndex = results.findIndex(
-      (result, index) => index > currentIndex && !nextEvaluatedIds.has(result.traceId)
-    );
-    if (nextIndex === -1) {
-      onClose();
-      return;
+    for (let offset = 1; offset < results.length; offset += 1) {
+      const nextIndex = (currentIndex + offset) % results.length;
+      if (!nextEvaluatedIds.has(results[nextIndex].traceId)) {
+        setCurrentIndex(nextIndex);
+        setHasEnteredEditMode(false);
+        setVerdictReview(null);
+        setReasoningReview(null);
+        setReasoningInput('');
+        setSubmissionError(null);
+        return;
+      }
     }
+  };
 
+  const navigateToResult = (nextIndex: number) => {
     setCurrentIndex(nextIndex);
+    setHasEnteredEditMode(false);
     setVerdictReview(null);
     setReasoningReview(null);
     setReasoningInput('');
@@ -167,7 +195,7 @@ export default function JudgeEvaluation({
     setSubmissionError(null);
     try {
       const feedbackParams = { projectId, versionId, judgeCollectionId, judgeRunId };
-      const existingFeedback = savedFeedback ?? savedFeedbackQuery.data;
+      const existingFeedback = currentSavedFeedback ?? savedFeedbackQuery.data;
       let savedFeedbackId = existingFeedback?.judgedTraceFeedbackId;
 
       if (evaluatedTraceIds.has(selectedResult.traceId)) {
@@ -230,12 +258,27 @@ export default function JudgeEvaluation({
           overflow: 'hidden',
         }}
       >
+        <Flex direction="column" gap="1" mb="3">
+          <Flex justify="between" align="center" mb="1">
+            <Text size="2" weight="medium">
+              Judge output evaluation progress
+            </Text>
+            <Text size="2" color="gray">
+              {evaluatedCount} of {results.length} traces evaluated
+            </Text>
+          </Flex>
+          <Progress
+            aria-label="Judge output evaluation progress"
+            value={progressValue}
+            max={100}
+          />
+        </Flex>
         <Flex align="start" justify="between" gap="3" mb="3">
           <Box>
-            <Dialog.Title>Evaluate results</Dialog.Title>
+            <Dialog.Title>Judge evaluation results</Dialog.Title>
             <Dialog.Description size="2" color="gray">
               {selectedResult
-                ? `Trace ${currentIndex + 1} of ${results.length}: ${traceId}`
+                ? `Trace ${currentIndex + 1} of ${results.length}`
                 : results.length > 0
                   ? 'All traces have already been evaluated.'
                   : 'There are no traces to evaluate.'}
@@ -299,8 +342,14 @@ export default function JudgeEvaluation({
           </Box>
           {selectedResult && (
             <Box
-              width={{ initial: '100%', sm: '280px' }}
-              style={{ height: '100%', flexShrink: 0, minHeight: 0, minWidth: 0 }}
+              width={{ initial: '100%', sm: '320px' }}
+              data-testid="evaluation-feedback-scroll-panel"
+              style={{
+                height: '100%',
+                flexShrink: 0,
+                minHeight: 0,
+                minWidth: 0,
+              }}
             >
               <ScrollArea
                 type="hover"
@@ -312,9 +361,39 @@ export default function JudgeEvaluation({
                     display: 'flex',
                     flexDirection: 'column',
                     width: '100%',
-                    padding: 'var(--space-4)',
+                    paddingRight: 'var(--space-3)',
                   }}
                 >
+                  <Flex
+                    role="group"
+                    aria-label="Result navigation"
+                    align="center"
+                    justify="between"
+                    gap="2"
+                    mb="3"
+                  >
+                    <Button
+                      type="button"
+                      variant="soft"
+                      aria-label="Previous result"
+                      disabled={currentIndex <= 0 || isSubmitting}
+                      onClick={() => navigateToResult(currentIndex - 1)}
+                    >
+                      Previous
+                    </Button>
+                    <Text size="1" color="gray" aria-live="polite">
+                      {evaluatedTraceIds.has(traceId) ? 'Evaluated' : 'Not evaluated'}
+                    </Text>
+                    <Button
+                      type="button"
+                      variant="soft"
+                      aria-label="Next result"
+                      disabled={currentIndex >= results.length - 1 || isSubmitting}
+                      onClick={() => navigateToResult(currentIndex + 1)}
+                    >
+                      Next
+                    </Button>
+                  </Flex>
             {!isEditing && (
               <Flex direction="column" gap="2" mb="3">
                 {savedFeedbackQuery.isPending && (
@@ -355,7 +434,7 @@ export default function JudgeEvaluation({
                 <Text as="p" size="1" color="gray" mb="3" align='center'>
                   Is the judge’s verdict correct for this trace?
                 </Text>
-              <Flex align="center" justify="between" gap="3" mb="3" style={{marginLeft: '20px', marginRight: '20px'}}>
+              <Flex align="center" justify="center" gap="3" mb="3">
                 <Button
                   type="button"
                   aria-label="Accept verdict"
@@ -371,6 +450,7 @@ export default function JudgeEvaluation({
                   }
                 >
                   <Check />
+                  Correct
                 </Button>
                 <Button
                   type="button"
@@ -387,6 +467,7 @@ export default function JudgeEvaluation({
                   }
                 >
                   <X />
+                  Incorrect
                 </Button>
               </Flex>
               </Box>
@@ -394,10 +475,10 @@ export default function JudgeEvaluation({
                 pt="3"
                 style={{ borderTop: '1px solid var(--gray-6)' }}
               >
-                <Text as="p" size="3" weight="bold" mb="1">
+                <Text as="p" size="3" weight="bold" mb="1" align="center">
                   Reasoning review
                 </Text>
-                <Text as="p" size="1" color="gray" mb="3">
+                <Text as="p" size="1" color="gray" mb="3" align="center">
                   Review the judge’s explanation and add your reasoning notes.
                 </Text>
                 <Text as="p" size="2" weight="medium" mb="1">
@@ -418,16 +499,15 @@ export default function JudgeEvaluation({
                 >
                   {selectedResult.reasoning ?? 'No reasoning was provided.'}
                 </Text>
-                <Text as="p" size="2" weight="medium" mb="2">
+                <Text as="p" size="2" weight="medium" mb="2" align="center">
                   Is the reasoning acceptable?
                 </Text>
               <Flex
                 role="group"
                 aria-label="Reasoning review"
-                justify="between"
+                justify="center"
+                gap="3"
                 style={{
-                  marginLeft: "15px",
-                  marginRight: "15px",
                   paddingTop: "10px",
                 }}
               >
@@ -446,6 +526,7 @@ export default function JudgeEvaluation({
                   }
                 >
                   <Check />
+                  Acceptable
                 </Button>
                 <Button
                   type="button"
@@ -462,6 +543,7 @@ export default function JudgeEvaluation({
                   }
                 >
                   <X />
+                  Not acceptable
                 </Button>
               </Flex>
                 <Flex direction="column" gap="2" mt="3">
@@ -510,7 +592,7 @@ export default function JudgeEvaluation({
                     variant="solid"
                     disabled={savedFeedbackQuery.isPending}
                     onClick={() => {
-                      const feedback = savedFeedback ?? savedFeedbackQuery.data;
+                      const feedback = currentSavedFeedback ?? savedFeedbackQuery.data;
                       if (feedback) {
                         setReasoningInput(feedback.reasoningFeedbackText);
                         setVerdictReview(feedback.verdictFeedback ? 'correct' : 'incorrect');

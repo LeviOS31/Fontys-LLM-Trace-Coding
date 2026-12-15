@@ -67,6 +67,15 @@ describe('RunJudgePanel', () => {
     expect(onCollectionChange).toHaveBeenCalledWith(['c1', 'c2']);
   });
 
+  it('places the template selector and trace controls in the testing layout', () => {
+    renderPanel();
+    const inputStack = screen.getByTestId('judge-input-stack');
+    expect(inputStack.className).toContain('testingInputs');
+    expect(inputStack.firstElementChild).toContainElement(
+      screen.getByRole('button', { name: 'Pick collections' })
+    );
+  });
+
   it('runs the judge when the form is submitted and running is allowed', () => {
     const { onRun } = renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Test judge' }));

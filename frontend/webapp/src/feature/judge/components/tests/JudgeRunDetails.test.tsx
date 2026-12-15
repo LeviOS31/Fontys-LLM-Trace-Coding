@@ -154,8 +154,8 @@ describe('JudgeRunDetails', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'View LLM content for trace trace-2' }));
-    expect(await screen.findByRole('dialog', { name: 'Evaluate results' })).toBeInTheDocument();
-    expect(screen.getByText('Trace 2 of 2: trace-2')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Judge evaluation results' })).toBeInTheDocument();
+    expect(screen.getByText('Trace 2 of 2')).toBeInTheDocument();
     expect(await screen.findByTestId('loaded-trace-content')).toBeInTheDocument();
 
     const reasoningInput = screen.getByRole('textbox', { name: 'Your reasoning notes' });
@@ -165,7 +165,9 @@ describe('JudgeRunDetails', () => {
     fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
 
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Evaluate results' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('dialog', { name: 'Judge evaluation results' })
+      ).not.toBeInTheDocument()
     );
     expect(getTrace).toHaveBeenCalledTimes(1);
   });

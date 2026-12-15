@@ -28,6 +28,7 @@ type Props = {
   versionId?: string;
   onChange: (ids: string[]) => void;
   uploadOnly?: boolean;
+  onReviewUploadedTraces?: () => void;
 };
 
 export default function TraceCollectionSelect({
@@ -35,6 +36,7 @@ export default function TraceCollectionSelect({
   versionId,
   onChange,
   uploadOnly = false,
+  onReviewUploadedTraces,
 }: Props) {
   const [collections, setCollections] = useState<TraceCollection[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -199,7 +201,12 @@ export default function TraceCollectionSelect({
         : `${selectedIds.length} collections selected`;
 
   return (
-    <Flex align="start" gap="2" direction="column" style={{ width: '100%', pointerEvents: 'none' }}>
+    <Flex
+      align={uploadOnly ? 'center' : 'start'}
+      gap="2"
+      direction="column"
+      style={{ width: '100%', pointerEvents: 'none' }}
+    >
       {!uploadOnly && (
         <>
           <div
@@ -334,7 +341,7 @@ export default function TraceCollectionSelect({
         </>
       )}
       {uploadOnly && (
-        <Text size="2" color="gray">
+        <Text size="2" color="gray" style={{ textAlign: 'center' }}>
           {loadingSavedCollections
             ? 'Checking for saved Judge trace files…'
             : selectedIds.length > 0
@@ -343,7 +350,13 @@ export default function TraceCollectionSelect({
         </Text>
       )}
       {uploadOnly && (
-        <Flex align="center" gap="2" style={{ pointerEvents: 'auto' }}>
+        <Flex
+          align="center"
+          justify={uploadOnly ? 'center' : undefined}
+          gap="2"
+          wrap="wrap"
+          style={{ pointerEvents: 'auto' }}
+        >
           <input
             ref={fileInputRef}
             type="file"
@@ -406,6 +419,11 @@ export default function TraceCollectionSelect({
                 </Flex>
               </AlertDialog.Content>
             </AlertDialog.Root>
+          )}
+          {selectedIds.length > 0 && onReviewUploadedTraces && (
+            <Button type="button" variant="soft" color="blue" onClick={onReviewUploadedTraces}>
+              Judge uploaded traces
+            </Button>
           )}
           <Text size="1" color="gray">
             Uploading another file replaces this one.

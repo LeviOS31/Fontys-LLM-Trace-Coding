@@ -62,6 +62,7 @@ public class SetJudgedTraceFeedbackHandlerTests
                     {
                         TraceId = _traceId,
                         TraceCollectionId = Guid.NewGuid(),
+                        IsJudgeOnly = true,
                         CollectionName = "Traces",
                         CollectionCreatedAt = DateTime.UtcNow,
                         TraceResources = [],

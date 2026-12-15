@@ -21,6 +21,7 @@ vi.mock('../components/JudgeRunPanel.tsx', () => ({
     templates,
     onTemplateChange,
     onCollectionChange,
+    onReviewUploadedTraces,
     mode,
     onModeChange,
     onRun,
@@ -31,6 +32,7 @@ vi.mock('../components/JudgeRunPanel.tsx', () => ({
     templates: JudgeTemplate[];
     onTemplateChange: (ids: string[]) => void;
     onCollectionChange: (ids: string[]) => void;
+    onReviewUploadedTraces: () => void;
     mode: 'testing' | 'run';
     onModeChange: (mode: 'testing' | 'run') => void;
     onRun: () => void;
@@ -50,6 +52,7 @@ vi.mock('../components/JudgeRunPanel.tsx', () => ({
         Pick trace collections
       </button>
       <button onClick={() => onCollectionChange([])}>Clear trace collections</button>
+      <button onClick={onReviewUploadedTraces}>Judge uploaded traces</button>
       <span data-testid="judge-mode">{mode}</span>
       <button onClick={() => onModeChange('testing')}>Use test templates</button>
       <button disabled={!canRun} onClick={onRun}>
@@ -58,6 +61,12 @@ vi.mock('../components/JudgeRunPanel.tsx', () => ({
       {loading && <span>running</span>}
       {error && <p role="alert">{error.message}</p>}
     </div>
+  ),
+}));
+
+vi.mock('../components/UploadedTraceReview.tsx', () => ({
+  default: ({ collectionId }: { collectionId: string }) => (
+    <div data-testid="uploaded-trace-review">{collectionId}</div>
   ),
 }));
 
@@ -393,6 +402,16 @@ describe('JudgePage', () => {
       isEvaluation: true,
       RawLLMOutputIds: [],
     });
+
+  });
+
+  it('opens direct trace review for the selected uploaded collection', async () => {
+    renderPage();
+    await screen.findByRole('button', { name: 'Judge Collection 1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Pick trace collections' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Judge uploaded traces' }));
+
+    expect(await screen.findByTestId('uploaded-trace-review')).toHaveTextContent('trace-c1');
   });
 
   it('navigates from collections to runs to judged traces and back', async () => {

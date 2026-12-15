@@ -25,6 +25,60 @@ export type JudgeTemplateImprovementDraft = {
   proposedTemplateContent: string;
 };
 
+export type UploadedTraceReview = {
+  traceId: string;
+  isAcceptable: boolean;
+  notes: string;
+  reviewedAt: string;
+};
+
+function uploadedTraceReviewsUrl(projectId: string, versionId: string, collectionId: string) {
+  return new URL(
+    `/v1/projects/${projectId}/versions/${versionId}/judge-traces/${collectionId}/reviews`,
+    BASE_URL
+  );
+}
+
+export async function getUploadedTraceReviews(
+  projectId: string,
+  versionId: string,
+  collectionId: string,
+  signal?: AbortSignal
+): Promise<UploadedTraceReview[]> {
+  const response = await fetch(uploadedTraceReviewsUrl(projectId, versionId, collectionId), {
+    method: 'GET',
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(`Could not load uploaded trace reviews (${response.status})`);
+  }
+  const data: { reviews: UploadedTraceReview[] } = await response.json();
+  if (!Array.isArray(data.reviews)) {
+    throw new Error('The uploaded trace reviews response was invalid.');
+  }
+  return data.reviews;
+}
+
+export async function saveUploadedTraceReview(
+  projectId: string,
+  versionId: string,
+  collectionId: string,
+  traceId: string,
+  review: Pick<UploadedTraceReview, 'isAcceptable' | 'notes'>
+): Promise<UploadedTraceReview> {
+  const url = uploadedTraceReviewsUrl(projectId, versionId, collectionId);
+  url.pathname += `/${traceId}`;
+  const response = await fetch(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(review),
+  });
+  if (!response.ok) {
+    throw new Error(`Could not save uploaded trace review (${response.status})`);
+  }
+  return response.json();
+}
+
 function isJudgeTraceFeedback(value: unknown): value is JudgeTraceFeedback {
   if (!value || typeof value !== 'object') return false;
   const feedback = value as Record<string, unknown>;

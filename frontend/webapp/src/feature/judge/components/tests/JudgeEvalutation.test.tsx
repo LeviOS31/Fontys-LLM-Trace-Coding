@@ -89,8 +89,11 @@ describe('JudgeEvaluation', () => {
     const reasoningInput = await screen.findByRole('textbox', { name: 'Your reasoning notes' });
     await waitFor(() => expect(reasoningInput).toHaveValue('Saved review notes'));
     expect(reasoningInput).toHaveValue('Saved review notes');
-    const scrollablePanel = reasoningInput.closest('[data-radix-scroll-area-viewport]');
-    expect(scrollablePanel).not.toBeNull();
+    expect(
+      screen
+        .getByTestId('evaluation-feedback-scroll-panel')
+        .querySelector('[data-radix-scroll-area-viewport]')
+    ).not.toBeNull();
     expect(reasoningInput).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Accept verdict' })).toHaveAttribute(
       'aria-pressed',
@@ -142,6 +145,7 @@ describe('JudgeEvaluation', () => {
       defaultOptions: { queries: { retry: false } },
     });
     const onClose = vi.fn();
+    const evaluatedTraceIds = new Set<string>();
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'POST') {
         return {
@@ -167,8 +171,8 @@ describe('JudgeEvaluation', () => {
             judgeCollectionId="collection-1"
             judgeRunId="run-1"
             judgeTemplateId="template-1"
-            evaluatedTraceIds={new Set()}
-            onTraceEvaluated={vi.fn()}
+            evaluatedTraceIds={evaluatedTraceIds}
+            onTraceEvaluated={(traceId) => evaluatedTraceIds.add(traceId)}
             results={results}
             onClose={onClose}
           />
@@ -248,7 +252,8 @@ describe('JudgeEvaluation', () => {
     expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(
       2
     );
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('2 of 2 traces evaluated')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('keeps the trace open and displays an error when feedback submission fails', async () => {
@@ -297,7 +302,7 @@ describe('JudgeEvaluation', () => {
     fireEvent.keyDown(reasoningInput, { key: 'Enter', code: 'Enter' });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Feedback submission failed (500)');
-    expect(screen.getByText('Trace 1 of 2: trace-1')).toBeInTheDocument();
+    expect(screen.getByText('Trace 1 of 2')).toBeInTheDocument();
   });
 
   it('requires reasoning notes when both reviews are accepted', async () => {
@@ -368,6 +373,19 @@ describe('JudgeEvaluation', () => {
       traceId,
       traceScopes: [],
     }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          judgedTraceFeedbackId: 'feedback-1',
+          verdictFeedback: true,
+          reasoningFeedback: false,
+          reasoningFeedbackText: 'Saved review notes',
+        }),
+      }))
+    );
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -391,6 +409,24 @@ describe('JudgeEvaluation', () => {
     );
 
     expect(await screen.findByTestId('loaded-trace')).toHaveTextContent('trace-2');
-    expect(screen.getByText('Trace 2 of 2: trace-2')).toBeInTheDocument();
+    expect(screen.getByText('Trace 2 of 2')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 traces evaluated')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous result' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous result' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('loaded-trace')).toHaveTextContent('trace-1')
+    );
+    expect(await screen.findByRole('textbox', { name: 'Your reasoning notes' })).toHaveValue(
+      'Saved review notes'
+    );
+    expect(screen.getByRole('textbox', { name: 'Your reasoning notes' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next result' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next result' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('loaded-trace')).toHaveTextContent('trace-2')
+    );
+    expect(screen.getByText('Trace 2 of 2')).toBeInTheDocument();
   });
 });

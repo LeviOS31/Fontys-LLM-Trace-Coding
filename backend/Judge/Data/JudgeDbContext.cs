@@ -12,6 +12,7 @@ public class JudgeDbContext : DbContext
     public virtual DbSet<JudgeRun> JudgeRuns { get; set; }
     public virtual DbSet<JudgeCollection> JudgeCollections { get; set; }
     public virtual DbSet<JudgedTraceFeedback> JudgeTraceFeedbacks { get; set; }
+    public virtual DbSet<UploadedTraceReview> UploadedTraceReviews { get; set; }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

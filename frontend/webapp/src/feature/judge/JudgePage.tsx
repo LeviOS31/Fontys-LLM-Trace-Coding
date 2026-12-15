@@ -7,6 +7,7 @@ import JudgeCollectionOverview from './components/JudgeCollectionOverview';
 import JudgeOverview from './components/JudgeOverview';
 import JudgeRunDetails from './components/JudgeRunDetails';
 import RunJudgePanel, { type JudgeMode } from './components/JudgeRunPanel';
+import UploadedTraceReview from './components/UploadedTraceReview';
 import TemplateEditor from './components/TemplateEditor';
 import {
   isJudgeResponse,
@@ -47,6 +48,7 @@ export default function JudgePage() {
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [mode, setMode] = useState<JudgeMode>(() => getSavedMode(modeStorageKey));
   const [selectedTraceCollectionIds, setSelectedTraceCollectionIds] = useState<string[]>([]);
+  const [reviewingTraceCollectionId, setReviewingTraceCollectionId] = useState<string | null>(null);
 
   const [rawdatas] = useState<RawData[]>([]);
   const [rawDataIds, setRawDataIds] = useState<string[]>([]);
@@ -447,6 +449,7 @@ export default function JudgePage() {
           if (modeStorageKey) window.localStorage.setItem(modeStorageKey, m);
           setTemplateIds([]);
           setSelectedTraceCollectionIds([]);
+          setReviewingTraceCollectionId(null);
           setRawDataIds([]);
           setSelectedCollectionId(null);
           setSelectedRunId(null);
@@ -454,6 +457,10 @@ export default function JudgePage() {
         projectId={projectId}
         versionId={versionId}
         onCollectionChange={setSelectedTraceCollectionIds}
+        onReviewUploadedTraces={() => {
+          const collectionId = selectedTraceCollectionIds[0];
+          if (collectionId) setReviewingTraceCollectionId(collectionId);
+        }}
         onRun={runJudge}
         canRun={
           !running &&
@@ -514,6 +521,14 @@ export default function JudgePage() {
           versionId={versionId}
           onClose={() => setEditingTemplateId(null)}
           onChanged={loadTemplates}
+        />
+      )}
+      {reviewingTraceCollectionId && (
+        <UploadedTraceReview
+          projectId={projectId}
+          versionId={versionId}
+          collectionId={reviewingTraceCollectionId}
+          onClose={() => setReviewingTraceCollectionId(null)}
         />
       )}
     </Flex>

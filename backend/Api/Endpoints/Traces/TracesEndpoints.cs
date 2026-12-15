@@ -225,7 +225,13 @@ public static class TracesEndpoints
 
         app.MapGet(
                 "/v1/projects/{projectId:guid}/versions/{versionId:guid}/traces/collections/{collectionId:guid}/traces",
-                async Task<IResult> (Guid projectId, Guid versionId, Guid collectionId, IMediator mediator) =>
+                async Task<IResult> (
+                    Guid projectId,
+                    Guid versionId,
+                    Guid collectionId,
+                    IMediator mediator,
+                    bool includeJudgeOnly = false
+                ) =>
                 {
                     var result = await mediator.Send(
                         new GetTraceCollectionTracesQuery
@@ -234,6 +240,7 @@ public static class TracesEndpoints
                             UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get from claims
                             ProjectVersionId = versionId,
                             TraceCollectionId = collectionId,
+                            IncludeJudgeOnly = includeJudgeOnly,
                         }
                     );
 

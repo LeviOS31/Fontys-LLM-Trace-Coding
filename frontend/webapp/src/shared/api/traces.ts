@@ -154,6 +154,30 @@ export async function getTraceCollections(
   return body.traceCollections;
 }
 
+export type JudgeTraceCollectionItem = { traceId: string; title: string };
+
+export async function getJudgeTraceCollectionTraces(
+  projectId: string,
+  versionId: string,
+  collectionId: string,
+  signal?: AbortSignal
+): Promise<JudgeTraceCollectionItem[]> {
+  const url = new URL(
+    `/v1/projects/${projectId}/versions/${versionId}/traces/collections/${collectionId}/traces`,
+    BASE_URL
+  );
+  url.searchParams.set('includeJudgeOnly', 'true');
+  const response = await fetch(url.toString(), { method: 'GET', signal });
+  if (!response.ok) {
+    throw new ApiError(`Failed to fetch Judge traces for collection ${collectionId}`, response.status);
+  }
+  const data: { items: JudgeTraceCollectionItem[] } = await response.json();
+  if (!Array.isArray(data.items)) {
+    throw new Error('The Judge trace collection response was invalid.');
+  }
+  return data.items;
+}
+
 export async function getTraceGroup(
   projectId: string,
   projectVersionId: string,

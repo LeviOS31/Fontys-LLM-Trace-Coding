@@ -251,6 +251,58 @@ describe('JudgeEvaluation', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
+  it('puts submitted feedback in the query cache, so reopening the trace shows it without refetching', async () => {
+    vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
+      traceId,
+      traceScopes: [],
+    }));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === 'POST'
+          ? ({ ok: true, status: 200, json: async () => ({ judgedTraceFeedbackId: 'feedback-1' }) } as Response)
+          : ({ ok: true, status: 200, json: async () => ({ judgedTraceFeedbacks: [] }) } as Response)
+      )
+    );
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Theme>
+          <JudgeEvaluation
+            projectId="project-1"
+            versionId="version-1"
+            judgeCollectionId="collection-1"
+            judgeRunId="run-1"
+            judgeTemplateId="template-1"
+            evaluatedTraceIds={new Set()}
+            onTraceEvaluated={vi.fn()}
+            results={results}
+            onClose={vi.fn()}
+          />
+        </Theme>
+      </QueryClientProvider>
+    );
+
+    const reasoningInput = await screen.findByRole('textbox', { name: 'Your reasoning notes' });
+    fireEvent.click(screen.getByRole('button', { name: 'Accept verdict' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject reasoning' }));
+    fireEvent.change(reasoningInput, { target: { value: 'Assessment notes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit feedback' }));
+    await waitFor(() => expect(screen.getByTestId('loaded-trace')).toHaveTextContent('trace-2'));
+
+    expect(
+      queryClient.getQueryData(['judgeTraceFeedback', 'project-1', 'version-1', 'collection-1', 'run-1', 'trace-1'])
+    ).toEqual({
+      verdictFeedback: true,
+      reasoningFeedback: false,
+      reasoningFeedbackText: 'Assessment notes',
+      judgedTraceFeedbackId: 'feedback-1',
+    });
+  });
+
   it('keeps the trace open and displays an error when feedback submission fails', async () => {
     vi.mocked(getTrace).mockImplementation(async (_projectId, _versionId, traceId) => ({
       traceId,

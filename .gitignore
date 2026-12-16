@@ -758,6 +758,8 @@ frontend/webapp/.lighthouseci
 backend/k6/summary.json
 backend/k6/summary.html
 backend/k6/summary.md
+backend/k6/page-load-summary.md
+backend/k6/page-load-summary.json
 
 # Ionide (cross platform F# VS Code tools) working folder
 .ionide/

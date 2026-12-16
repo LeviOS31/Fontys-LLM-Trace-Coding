@@ -2,7 +2,7 @@ import { Flex } from '@radix-ui/themes';
 import { Navigate, useParams } from 'react-router';
 import styles from '../judge/JudgePage.module.css';
 import { useGetRawLLMOutputById } from './hooks/useGetRawLLMOutputById.ts';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { CodeHighlighter as SyntaxHighlighter } from '../../shared/components/CodeHighlighter';
 
 type rawllmoutputparams = {
     id: string;

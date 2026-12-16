@@ -135,6 +135,8 @@ namespace Traces.Migrations
 
                     b.HasKey("TraceCollectionId");
 
+                    b.HasIndex("ProjectVersionId");
+
                     b.ToTable("TraceCollections");
                 });
 

@@ -66,6 +66,8 @@ namespace Projects.Migrations
 
                     b.HasKey("ProjectId");
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("Projects");
                 });
 

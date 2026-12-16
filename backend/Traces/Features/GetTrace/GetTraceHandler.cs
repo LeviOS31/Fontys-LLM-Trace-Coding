@@ -45,8 +45,12 @@ public class GetTraceHandler : IRequestHandler<GetTraceQuery, Result<GetTraceRes
         Trace? trace;
         try
         {
+            // Split query: one SQL query per included collection. As a single query, every span would be repeated
+            // once per attribute times once per event attribute, which grows fast for long traces.
             trace = await _tracesDbContext
-                .Traces.Include(t => t.TraceCollection)
+                .Traces.AsNoTracking()
+                .AsSplitQuery()
+                .Include(t => t.TraceCollection)
                 .Include(t => t.TraceGroup)
                 .Include(t => t.TraceResources)
                 .Include(t => t.TraceScopes)

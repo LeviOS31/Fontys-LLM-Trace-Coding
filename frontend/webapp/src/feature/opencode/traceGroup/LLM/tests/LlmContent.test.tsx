@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LlmContent } from '../LlmContent';
 import type { LlmMessage } from '../../TraceGroupPage';
 
-vi.mock('react-syntax-highlighter', () => ({
-  Prism: ({ children }: { children: ReactNode }) => createElement('pre', null, children),
+vi.mock('../../../../../shared/components/CodeHighlighter', () => ({
+  CodeHighlighter: ({ children }: { children: ReactNode }) => createElement('pre', null, children),
 }));
 
 afterEach(cleanup);
@@ -51,6 +51,17 @@ describe('LLM chat content', () => {
 
     expect(await screen.findByText('json')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/"ok":\s*true/)).toBeInTheDocument());
+  });
+
+  it('formats JavaScript code blocks with Prettier, which is only loaded when needed', async () => {
+    renderMessages([message('```js\nconst answer={value:42}\n```')]);
+
+    await waitFor(
+      () => expect(screen.getByText(/const answer = \{ value: 42 \};/)).toBeInTheDocument(),
+      {
+        timeout: 5000,
+      }
+    );
   });
 
   it('shows retrieved chunks in a dialog and dismisses it with Escape', async () => {

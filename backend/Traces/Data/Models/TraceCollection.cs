@@ -20,6 +20,8 @@ internal sealed class TraceCollectionEntityConfiguration : IEntityTypeConfigurat
     {
         builder.HasKey(x => x.TraceCollectionId);
         builder.Property(x => x.ProjectVersionId);
+        // Trace lists, statistics and open codes all look up the collections of a version.
+        builder.HasIndex(x => x.ProjectVersionId);
         builder.Property(x => x.Name);
         builder.Property(x => x.CreatedAt);
         builder.HasMany(x => x.Traces).WithOne(x => x.TraceCollection).HasForeignKey(x => x.TraceCollectionId);

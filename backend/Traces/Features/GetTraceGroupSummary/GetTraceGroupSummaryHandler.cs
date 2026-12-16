@@ -62,7 +62,8 @@ public class GetTraceGroupSummaryHandler
                 filteredTraces = FilterExtensions.ApplyFilters(filteredTraces, query.Filters);
             }
 
-            var dbQuery = _tracesDbContext.TraceGroups
+            var dbQuery = _tracesDbContext
+                .TraceGroups.AsNoTracking()
                 .Where(group => filteredTraces.Any(trace => trace.TraceGroupId == group.TraceGroupId));
 
             var totalCount = await dbQuery.CountAsync(cancellationToken);

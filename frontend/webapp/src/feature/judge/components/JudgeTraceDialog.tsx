@@ -7,7 +7,7 @@ import { getLlmMessages } from '../../opencode/traceGroup/LLM/traceMessages';
 import { getRawLLMOutputById } from '../../../shared/api/rawllmoutput';
 import { ApiError } from '../../../shared/types/ApiError';
 import styles from '../../judge/JudgePage.module.css';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { CodeHighlighter as SyntaxHighlighter } from '../../../shared/components/CodeHighlighter';
 
 const LlmContent = lazy(() =>
   import('../../opencode/traceGroup/LLM/LlmContent').then((module) => ({

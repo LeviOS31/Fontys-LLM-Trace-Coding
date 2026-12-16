@@ -29,6 +29,8 @@ internal sealed class JudgeTemplateEntityConfiguration : IEntityTypeConfiguratio
     public void Configure(EntityTypeBuilder<JudgeTemplate> builder)
     {
         builder.HasKey(x => x.JudgeTemplateId);
+        // Judge templates are always listed per version.
+        builder.HasIndex(x => x.ProjectVersionId);
         builder.Property(x => x.JudgeTemplateName);
         builder.Property(x => x.JudgeTemplateDescription);
         builder.Property(x => x.CustomJudgeTemplateContent).HasMaxLength(int.MaxValue);

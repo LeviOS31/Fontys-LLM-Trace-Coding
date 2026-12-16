@@ -18,6 +18,8 @@ namespace RawLLMOutputs.Data.Models
         {
             builder.HasKey(x => x.RawLLMOutputId);
             builder.Property(x => x.VersionId).IsRequired();
+            // Raw outputs are always listed per version.
+            builder.HasIndex(x => x.VersionId);
             builder.Property(x => x.Name).IsRequired();
             builder.Property(x => x.Output).IsRequired();
             builder.Property(x => x.CreatedAt).IsRequired();

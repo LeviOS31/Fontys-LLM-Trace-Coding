@@ -44,6 +44,8 @@ namespace RawLLMOutputs.Migrations
 
                     b.HasKey("RawLLMOutputId");
 
+                    b.HasIndex("VersionId");
+
                     b.ToTable("RawLLMOutputs");
                 });
 #pragma warning restore 612, 618

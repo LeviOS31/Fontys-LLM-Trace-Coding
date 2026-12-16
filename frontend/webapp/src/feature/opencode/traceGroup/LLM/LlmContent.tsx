@@ -7,14 +7,8 @@ import type { Plugin } from 'prettier';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark } from 'react-syntax-highlighter/dist/cjs/styles/prism';
-
-import prettier from 'prettier/standalone';
-import babelPlugin from 'prettier/plugins/babel';
-import estreePlugin from 'prettier/plugins/estree';
-import htmlPlugin from 'prettier/plugins/html';
-import postcssPlugin from 'prettier/plugins/postcss';
+import oneDark from 'react-syntax-highlighter/dist/esm/styles/prism/one-dark';
+import { CodeHighlighter as SyntaxHighlighter } from '../../../../shared/components/CodeHighlighter';
 
 type Props = {
   llmMessages: LlmMessage[];
@@ -44,22 +38,28 @@ async function FormatCode(language: string, codeString: string): Promise<string>
   }
 
   // 2. Prettier Parser Mapping
+  // Prettier and its plugins are large, so they are only downloaded when a message contains code they can
+  // format, and only the plugins that language needs.
   let parser: string | null = null;
-  let plugins: Plugin[] = [];
+  let loadPlugins: (() => Promise<Plugin[]>) | null = null;
 
   if (['js', 'jsx', 'javascript', 'ts', 'typescript'].includes(lang)) {
     parser = 'babel';
-    plugins = [babelPlugin, estreePlugin];
+    loadPlugins = async () => [
+      (await import('prettier/plugins/babel')).default,
+      (await import('prettier/plugins/estree')).default as Plugin,
+    ];
   } else if (['html', 'xml', 'svg'].includes(lang)) {
     parser = 'html';
-    plugins = [htmlPlugin];
+    loadPlugins = async () => [(await import('prettier/plugins/html')).default];
   } else if (['css', 'scss', 'less'].includes(lang)) {
     parser = 'css';
-    plugins = [postcssPlugin];
+    loadPlugins = async () => [(await import('prettier/plugins/postcss')).default];
   }
 
-  if (parser) {
+  if (parser && loadPlugins) {
     try {
+      const [prettier, plugins] = await Promise.all([import('prettier/standalone'), loadPlugins()]);
       return await prettier.format(codeString, {
         parser,
         plugins,

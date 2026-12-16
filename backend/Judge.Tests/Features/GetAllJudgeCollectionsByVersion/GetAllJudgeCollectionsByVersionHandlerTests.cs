@@ -106,6 +106,81 @@ public class GetAllJudgeCollectionsByVersionHandlerTests
         }
     }
 
+    private static Judge.Data.Models.JudgeCollection Collection(Guid id, string name) =>
+        new()
+        {
+            JudgeCollectionId = id,
+            ProjectVersionId = _versionId,
+            Name = name,
+            CreatedAt = DateTimeOffset.UtcNow,
+            IsEvaluation = true,
+        };
+
+    private static Judge.Data.Models.JudgeRun Run(Guid collectionId, int total, int trueCount) =>
+        new()
+        {
+            JudgeRunId = Guid.NewGuid(),
+            JudgeCollectionId = collectionId,
+            ResultsJson = "[]",
+            CreatedAt = DateTimeOffset.UtcNow,
+            TotalCount = total,
+            TrueCount = trueCount,
+            FalseCount = total - trueCount,
+            FailedCount = 0,
+        };
+
+    [Fact]
+    public async Task WhenSeveralCollectionsHaveRuns_EachCollectionCountsOnlyItsOwnRuns()
+    {
+        var firstId = Guid.NewGuid();
+        var secondId = Guid.NewGuid();
+        await using var context = new JudgeDbContext(CreateOptions());
+        context.JudgeCollections.AddRange(Collection(firstId, "First"), Collection(secondId, "Second"));
+        context.JudgeRuns.AddRange(Run(firstId, 3, 2), Run(secondId, 5, 1), Run(secondId, 1, 1), Run(secondId, 2, 0));
+        await context.SaveChangesAsync();
+        var handler = new GetAllJudgeCollectionsByVersionHandler(context, CreateMediator(_versionId));
+
+        var result = await handler.Handle(
+            new GetAllJudgeCollectionsByVersionRequest { ProjectId = _projectId, VersionId = _versionId },
+            CancellationToken.None
+        );
+
+        result.IsSuccess.ShouldBeTrue();
+        var first = result.Value!.JudgeCollections.Single(c => c.JudgeCollectionId == firstId);
+        first.RunCount.ShouldBe(1);
+        first.TraceCount.ShouldBe(3);
+        first.SuccesCount.ShouldBe(2);
+        first.FailCount.ShouldBe(1);
+        var second = result.Value.JudgeCollections.Single(c => c.JudgeCollectionId == secondId);
+        second.RunCount.ShouldBe(3);
+        second.TraceCount.ShouldBe(8);
+        second.SuccesCount.ShouldBe(2);
+        second.FailCount.ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task WhenCollectionHasNoRuns_ReturnsZeroCounts()
+    {
+        var collectionId = Guid.NewGuid();
+        await using var context = new JudgeDbContext(CreateOptions());
+        context.JudgeCollections.Add(Collection(collectionId, "Empty"));
+        await context.SaveChangesAsync();
+        var handler = new GetAllJudgeCollectionsByVersionHandler(context, CreateMediator(_versionId));
+
+        var result = await handler.Handle(
+            new GetAllJudgeCollectionsByVersionRequest { ProjectId = _projectId, VersionId = _versionId },
+            CancellationToken.None
+        );
+
+        result.IsSuccess.ShouldBeTrue();
+        var collection = result.Value!.JudgeCollections.Single();
+        collection.Name.ShouldBe("Empty");
+        collection.RunCount.ShouldBe(0);
+        collection.TraceCount.ShouldBe(0);
+        collection.SuccesCount.ShouldBe(0);
+        collection.FailCount.ShouldBe(0);
+    }
+
     [Fact]
     public async Task WhenVersionIsNotAccessible_ReturnsNotFound()
     {

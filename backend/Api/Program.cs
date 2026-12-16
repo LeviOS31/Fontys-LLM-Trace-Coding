@@ -9,7 +9,9 @@ using Api.Endpoints.Traces;
 using Api.Endpoints.RawLLMOutput;
 using AxialCodes.Extensions;
 using JudgeTemplates.Extensions;
+using System.IO.Compression;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.ResponseCompression;
 using Projects.Extensions;
 using RawLLMOutputs.Extensions;
 using Serilog;
@@ -60,6 +62,16 @@ builder.Services.AddCors(options =>
     );
 });
 
+// Response compression: trace JSON (spans, attributes, messages) is large and very repetitive, so it
+// shrinks a lot. Fastest level: the time saved on the network is much larger than the time spent compressing.
+builder.Services.AddResponseCompression(options =>
+{
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
+
 // Logging
 Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration) // optional but recommended
@@ -69,6 +81,8 @@ Log.Logger = new LoggerConfiguration()
 builder.Host.UseSerilog();
 
 var app = builder.Build();
+
+app.UseResponseCompression();
 
 app.UseSwagger();
 app.UseSwaggerUI();

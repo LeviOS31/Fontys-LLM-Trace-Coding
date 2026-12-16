@@ -46,23 +46,27 @@ public class GetTraceCollectionTracesHandler
 
         try
         {
-            var traces = await _tracesDbContext.Traces
+            // The title is the name of the trace's root span (ParentSpanId == null), the same title
+            // GetTraceGroupSummaryHandler shows. Selecting only that name lets the database return one row per
+            // trace instead of every scope and span of the collection.
+            var items = await _tracesDbContext
+                .Traces.AsNoTracking()
                 .Where(trace =>
                     trace.TraceCollectionId == query.TraceCollectionId
                     && trace.TraceCollection.ProjectVersionId == query.ProjectVersionId
                     && (query.IncludeJudgeOnly || !trace.TraceCollection.IsJudgeOnly)
                 )
-                .Include(trace => trace.TraceScopes)
-                    .ThenInclude(scope => scope.TraceScopeSpans)
-                .ToListAsync(cancellationToken);
-
-            var items = traces
                 .Select(trace => new TraceCollectionTraceItem
                 {
                     TraceId = trace.TraceId,
-                    Title = GetTraceTitle(trace),
+                    Title =
+                        trace
+                            .TraceScopes.SelectMany(scope => scope.TraceScopeSpans)
+                            .Where(span => span.ParentSpanId == null)
+                            .Select(span => span.Name)
+                            .FirstOrDefault() ?? string.Empty,
                 })
-                .ToList();
+                .ToListAsync(cancellationToken);
 
             return new GetTraceCollectionTracesResponse { Items = items };
         }
@@ -75,23 +79,5 @@ public class GetTraceCollectionTracesHandler
             );
             return ErrorCode.DatabaseError;
         }
-    }
-
-    /// <summary>
-    /// Mirrors GetTraceGroupSummaryHandler's title derivation: the name of the
-    /// root span (ParentSpanId == null) across the trace's scopes.
-    /// </summary>
-    private static string GetTraceTitle(Trace trace)
-    {
-        foreach (var scope in trace.TraceScopes)
-        {
-            var root = scope.TraceScopeSpans.FirstOrDefault(span => span.ParentSpanId == null);
-            if (root is not null)
-            {
-                return root.Name;
-            }
-        }
-
-        return string.Empty;
     }
 }

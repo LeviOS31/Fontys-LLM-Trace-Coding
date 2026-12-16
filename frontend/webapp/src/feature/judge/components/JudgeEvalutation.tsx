@@ -10,7 +10,7 @@ import {
   Text,
   TextArea,
 } from '@radix-ui/themes';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   editJudgeTraceFeedback,
   getJudgeTraceFeedback,
@@ -101,15 +101,17 @@ export default function JudgeEvaluation({
     enabled: selectedResult !== undefined,
   });
 
+  const queryClient = useQueryClient();
+  const feedbackQueryKey = (forTraceId: string) => [
+    'judgeTraceFeedback',
+    projectId,
+    versionId,
+    judgeCollectionId,
+    judgeRunId,
+    forTraceId,
+  ];
   const savedFeedbackQuery = useQuery({
-    queryKey: [
-      'judgeTraceFeedback',
-      projectId,
-      versionId,
-      judgeCollectionId,
-      judgeRunId,
-      traceId,
-    ],
+    queryKey: feedbackQueryKey(traceId),
     queryFn: ({ signal }) =>
       getJudgeTraceFeedback(
         { projectId, versionId, judgeCollectionId, judgeRunId },
@@ -220,7 +222,10 @@ export default function JudgeEvaluation({
           ...feedback,
         });
       }
-      finishCurrentTrace({ ...feedback, judgedTraceFeedbackId: savedFeedbackId });
+      const saved = { ...feedback, judgedTraceFeedbackId: savedFeedbackId };
+      // Feedback is saved outside React Query, so update the cached copy: reopening this trace shows it at once.
+      queryClient.setQueryData(feedbackQueryKey(selectedResult.traceId), saved);
+      finishCurrentTrace(saved);
     } catch (error) {
       setSubmissionError(
         error instanceof Error ? error.message : 'Could not submit feedback.'

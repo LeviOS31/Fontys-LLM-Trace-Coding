@@ -57,6 +57,8 @@ namespace JudgeTemplates.Migrations
 
                     b.HasKey("JudgeTemplateId");
 
+                    b.HasIndex("ProjectVersionId");
+
                     b.ToTable("JudgeTemplates");
                 });
 

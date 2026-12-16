@@ -23,6 +23,8 @@ internal sealed class ProjectEntityConfiguration : IEntityTypeConfiguration<Proj
     public void Configure(EntityTypeBuilder<Project> builder)
     {
         builder.HasKey(x => x.ProjectId);
+        // Every project list is filtered by the user.
+        builder.HasIndex(x => x.UserId);
         builder.Property(x => x.Name);
         builder.Property(x => x.Description);
         builder.Property(x => x.OutputSafetyReviewEnabled).HasDefaultValue(false);

@@ -47,42 +47,29 @@ namespace Judge.Features.GetAllJudgeCollectionsByVersion
 
             try
             {
+                // One query: the database counts and sums the runs of every collection. Loading the runs
+                // themselves would also load their results JSON, which grows with every judge run.
                 var judgecollections = await _dbContext.JudgeCollections
+                    .AsNoTracking()
                     .Where(c => c.ProjectVersionId == request.VersionId
                             && c.IsEvaluation == request.IsEvaluation)
-                    .ToListAsync(cancellationToken);
-
-                Dictionary<Guid, int> runcount = new Dictionary<Guid, int>();
-                Dictionary<Guid, int> tracecounts = new Dictionary<Guid, int>();
-                Dictionary<Guid, int> succescounts = new Dictionary<Guid, int>();
-                Dictionary<Guid, int> failcounts = new Dictionary<Guid, int>();
-
-                foreach ( var judgecollection in judgecollections)
-                {
-                    List<JudgeRun> judgeruns = await _dbContext.JudgeRuns
-                         .Where(c => c.JudgeCollectionId == judgecollection.JudgeCollectionId)
-                         .ToListAsync(cancellationToken);
-
-                    runcount.Add(judgecollection.JudgeCollectionId, judgeruns.Count());
-                    tracecounts.Add(judgecollection.JudgeCollectionId, judgeruns.Sum(x => x.TotalCount));
-                    succescounts.Add(judgecollection.JudgeCollectionId, judgeruns.Sum(x => x.TrueCount));
-                    failcounts.Add(judgecollection.JudgeCollectionId, judgeruns.Sum(x => x.FalseCount));
-                }
-
-                return new GetAllJudgeCollectionsByVersionResponse
-                {
-                    JudgeCollections = judgecollections.Select(c => new JudgeCollection
+                    .Select(c => new JudgeCollection
                     {
                         JudgeCollectionId = c.JudgeCollectionId,
                         Name = c.Name,
                         JudgeTemplateId = c.JudgeTemplateId,
-                        RunCount = runcount[c.JudgeCollectionId],
-                        TraceCount = tracecounts[c.JudgeCollectionId],
-                        SuccesCount = succescounts[c.JudgeCollectionId],
-                        FailCount = failcounts[c.JudgeCollectionId],
+                        RunCount = c.judgeRuns.Count,
+                        TraceCount = c.judgeRuns.Sum(r => r.TotalCount),
+                        SuccesCount = c.judgeRuns.Sum(r => r.TrueCount),
+                        FailCount = c.judgeRuns.Sum(r => r.FalseCount),
                         VersionId = c.ProjectVersionId,
                         CreatedAt = c.CreatedAt
                     })
+                    .ToListAsync(cancellationToken);
+
+                return new GetAllJudgeCollectionsByVersionResponse
+                {
+                    JudgeCollections = judgecollections
                 };
             }
             catch (Exception ex)

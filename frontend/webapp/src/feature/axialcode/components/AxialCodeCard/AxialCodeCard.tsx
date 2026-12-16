@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge, Box, Card, Flex, Text } from '@radix-ui/themes';
 import { ChevronDown, ChevronUp, Minus, Plus } from 'lucide-react';
 import type { AxialCodeSnapshotCode } from '../../../../shared/types/axialCodeSnapshotCode.ts';
@@ -60,17 +60,32 @@ interface AxialCodeCardProps {
   readonly code: AxialCodeSnapshotCode;
   readonly onHover?: (code: (AxialCodeSnapshotCode & { _snap: string }) | null) => void;
   readonly snap: 'A' | 'B';
+  readonly defaultExpanded?: boolean;
 }
 
-export default function AxialCodeCard({ code, onHover, snap }: AxialCodeCardProps) {
-  const [expanded, setExpanded] = useState(false);
+export default function AxialCodeCard({
+  code,
+  onHover,
+  snap,
+  defaultExpanded = false,
+}: AxialCodeCardProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const cardRef = useRef<HTMLDivElement>(null);
   const Chevron = expanded ? ChevronUp : ChevronDown;
+
+  // Coming from a chart click: bring this card into view.
+  useEffect(() => {
+    if (defaultExpanded) {
+      cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [defaultExpanded]);
 
   const prevalence = Math.min(100, Math.max(0, code.prevalence));
   const hasExamples = Boolean(code.positiveExample || code.negativeExample);
 
   return (
     <Card
+      ref={cardRef}
       size="1"
       className={styles.card}
       data-testid="axial-code-card"

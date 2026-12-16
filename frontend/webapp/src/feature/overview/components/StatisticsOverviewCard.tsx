@@ -1,8 +1,8 @@
-import { Box, Card, Flex, Heading } from '@radix-ui/themes';
+import { Card, Flex, Grid, Heading, Separator, Text } from '@radix-ui/themes';
+import { useNavigate } from 'react-router';
 import ObjectCounterBox from '../../../shared/components/ObjectCounterBox.tsx';
-import SnapshotTreemapSection from '../../../shared/components/SnapshotTreemap.tsx';
+import AxialCodeDonutChart from '../../../shared/components/AxialCodeDonutChart.tsx';
 import { useVersionStatistics } from '../hooks/useVersionStatistics.ts';
-import { axialCodesToSnapshot } from '../../../shared/util/axialCodesToSnapshot.ts';
 
 interface StatisticsOverviewCardProps {
   readonly projectId: string;
@@ -13,6 +13,7 @@ export default function StatisticsOverviewCard({
   projectId,
   projectVersionId,
 }: StatisticsOverviewCardProps) {
+  const navigate = useNavigate();
   const { data, isLoading } = useVersionStatistics(projectId, projectVersionId);
 
   const largestAxialCode = data?.versionAxialCodes.reduce(
@@ -20,15 +21,9 @@ export default function StatisticsOverviewCard({
     data.versionAxialCodes[0]
   );
 
-  const snapshot =
-    data && data.versionAxialCodes.length > 0
-      ? axialCodesToSnapshot(
-          data.versionAxialCodes,
-          'Current version',
-          data.versionTraceCount,
-          data.versionOpenCodeCount
-        )
-      : null;
+  const sortedAxialCodes = [...(data?.versionAxialCodes ?? [])].sort(
+    (a, b) => b.openCodeCount - a.openCodeCount
+  );
 
   return (
     <Card size="2" style={{ width: '100%' }}>
@@ -39,13 +34,13 @@ export default function StatisticsOverviewCard({
           align={{ initial: 'start', sm: 'center' }}
           justify="between"
           width="100%"
-          mb="2"
+          mb="3"
         >
           <Heading size="4">Statistics</Heading>
         </Flex>
 
         {/* Row 2: Counters */}
-        <Flex direction="row" width="100%" gap="4" mb="4">
+        <Grid columns={{ initial: '2', md: '3', lg: '5' }} gap="3" mb="5">
           <ObjectCounterBox
             label="Total Traces"
             value={data?.versionTraceCount ?? 0}
@@ -78,21 +73,30 @@ export default function StatisticsOverviewCard({
             value={largestAxialCode?.label ?? '—'}
             loading={isLoading}
           />
-        </Flex>
+        </Grid>
 
-        {/* Row 3: Charts */}
-        {snapshot && (
-          <Box
-            mb="4"
-            style={{
-              border: '1px solid var(--gray-5)',
-              borderRadius: '14px',
-              backgroundColor: 'var(--gray-2)',
-              padding: '14px 16px',
-            }}
-          >
-            <SnapshotTreemapSection snapshotA={snapshot} />
-          </Box>
+        {sortedAxialCodes.length > 0 && (
+          <>
+            <Separator size="4" mb="5" />
+
+            {/* Row 3: Chart */}
+            <Flex direction="column" gap="3" mb="2">
+              <Flex justify="between" align="baseline">
+                <Heading size="3">Axial code distribution</Heading>
+                <Text size="1" color="gray">
+                  Share of open codes · click a slice to open it
+                </Text>
+              </Flex>
+              <AxialCodeDonutChart
+                codes={sortedAxialCodes}
+                onSelect={(label) =>
+                  navigate(
+                    `/projects/${projectId}/versions/${projectVersionId}/axial-code?code=${encodeURIComponent(label)}`
+                  )
+                }
+              />
+            </Flex>
+          </>
         )}
       </Flex>
     </Card>

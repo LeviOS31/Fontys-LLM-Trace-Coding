@@ -45,7 +45,9 @@ describe('ProjectDetailsCard', () => {
       name: 'Run additional safety reviews',
     });
     expect(safetyReviewSwitch).not.toBeChecked();
-    expect(screen.getByText('Off by default. No extra review requests are made.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Off by default. No extra review requests are made.')
+    ).toBeInTheDocument();
 
     fireEvent.click(safetyReviewSwitch);
 
@@ -62,6 +64,41 @@ describe('ProjectDetailsCard', () => {
     render(<ProjectDetailsCard projectId="missing" />);
 
     expect(screen.getByText('Unnamed project')).toBeInTheDocument();
-    expect(screen.getByText('No description')).toBeInTheDocument();
+    expect(screen.getByText('No description yet.')).toBeInTheDocument();
+  });
+
+  it('edits the project name and keeps the other settings', () => {
+    useGetProject.mockReturnValue({ data: project, isLoading: false });
+    render(<ProjectDetailsCard projectId="project-1" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'New name' } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    expect(mutate).toHaveBeenCalledWith(
+      {
+        projectId: 'project-1',
+        name: 'New name',
+        description: 'Evaluating interviews',
+        outputSafetyReviewEnabled: false,
+      },
+      expect.objectContaining({ onSuccess: expect.any(Function) })
+    );
+  });
+
+  it('discards changes on cancel', () => {
+    useGetProject.mockReturnValue({ data: project, isLoading: false });
+    render(<ProjectDetailsCard projectId="project-1" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'New name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(mutate).not.toHaveBeenCalled();
+    expect(screen.getByText('Research project')).toBeInTheDocument();
   });
 });

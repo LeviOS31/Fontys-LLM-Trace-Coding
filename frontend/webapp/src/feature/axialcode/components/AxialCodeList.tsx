@@ -30,6 +30,7 @@ interface AxialCodeListProps {
   readonly snapshot: Snapshot;
   readonly isB?: boolean;
   readonly isComparison?: boolean;
+  readonly expandedName?: string;
   readonly onHover?: (code: (AxialCodeSnapshotCode & { _snap: string }) | null) => void;
 }
 
@@ -37,6 +38,7 @@ export default function AxialCodeList({
   snapshot,
   isB,
   isComparison,
+  expandedName,
   onHover,
 }: AxialCodeListProps) {
   const [query, setQuery] = useState('');
@@ -84,7 +86,13 @@ export default function AxialCodeList({
       ) : (
         <Flex direction="column" gap="2">
           {codes.map((code) => (
-            <AxialCodeCard key={code.id} code={code} snap={isB ? 'B' : 'A'} onHover={onHover} />
+            <AxialCodeCard
+              key={code.id}
+              code={code}
+              snap={isB ? 'B' : 'A'}
+              onHover={onHover}
+              defaultExpanded={code.name === expandedName}
+            />
           ))}
         </Flex>
       )}

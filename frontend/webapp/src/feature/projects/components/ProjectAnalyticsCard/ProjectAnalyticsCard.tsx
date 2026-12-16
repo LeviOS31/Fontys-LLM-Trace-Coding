@@ -1,16 +1,17 @@
-import { Box, Card, Flex, Heading } from '@radix-ui/themes';
+import { Card, Flex, Grid, Heading, Separator, Text } from '@radix-ui/themes';
+import { useNavigate } from 'react-router';
 import ObjectCounterBox from '../../../../shared/components/ObjectCounterBox.tsx';
-import SnapshotTreemapSection from '../../../../shared/components/SnapshotTreemap.tsx';
+import AxialCodeDonutChart from '../../../../shared/components/AxialCodeDonutChart.tsx';
 import { useGetProject } from '../../hooks/useGetProject.ts';
 import BarChartStat from './Components/BarChartStats.tsx';
 import { useProjectStatistics } from '../../hooks/useProjectStatistics.ts';
-import { axialCodesToSnapshot } from '../../../../shared/util/axialCodesToSnapshot.ts';
 
 interface ProjectAnalyticsCardProps {
   readonly projectId: string;
 }
 
 export default function ProjectAnalyticsCard({ projectId }: ProjectAnalyticsCardProps) {
+  const navigate = useNavigate();
   const { data: project, isLoading: isProjectLoading } = useGetProject(projectId);
   const { data: stats, isLoading: isStatsLoading } = useProjectStatistics(projectId);
 
@@ -37,18 +38,12 @@ export default function ProjectAnalyticsCard({ projectId }: ProjectAnalyticsCard
       ? (stats.versionAxialCodes[latestVersionWithCodes.name] ?? [])
       : [];
 
-  const snapshot =
-    latestVersionWithCodes && latestVersionAxialCodes.length > 0
-      ? axialCodesToSnapshot(
-          latestVersionAxialCodes,
-          latestVersionWithCodes.name,
-          stats?.versionTotalTraceCount[latestVersionWithCodes.name] ?? 0,
-          latestVersionAxialCodes.reduce((sum, c) => sum + c.openCodeCount, 0)
-        )
-      : null;
+  const sortedAxialCodes = [...latestVersionAxialCodes].sort(
+    (a, b) => b.openCodeCount - a.openCodeCount
+  );
 
   return (
-    <Card size="2" style={{ width: '100%' }}>
+    <Card size="3" style={{ width: '100%' }}>
       <Flex direction="column">
         {/* Row 1: Title */}
         <Flex
@@ -56,13 +51,13 @@ export default function ProjectAnalyticsCard({ projectId }: ProjectAnalyticsCard
           align={{ initial: 'start', sm: 'center' }}
           justify="between"
           width="100%"
-          mb="2"
+          mb="3"
         >
           <Heading size="4">Statistics</Heading>
         </Flex>
 
         {/* Row 2: Counters */}
-        <Flex direction="row" width="100%" gap="4" mb="4">
+        <Grid columns={{ initial: '2', md: '3' }} gap="3" mb="5">
           <ObjectCounterBox
             label="Total Versions"
             value={projectVersionCount}
@@ -100,28 +95,39 @@ export default function ProjectAnalyticsCard({ projectId }: ProjectAnalyticsCard
             value={largestAxialCode?.label ?? '—'}
             loading={isLoading}
           />
-        </Flex>
+        </Grid>
+
+        <Separator size="4" mb="5" />
 
         {/* Row 3: Charts */}
-        <Flex direction="column" mb="4" width="100%" gap="4">
-          <BarChartStat
-            data={traceTotalPerVersionChartData}
-            title="Trace Total per Version"
-            subtitle="Bar height = trace count per version."
-            loading={isLoading}
-          />
+        <Flex direction="column" gap="5">
+          {traceTotalPerVersionChartData.length > 1 && (
+            <BarChartStat
+              data={traceTotalPerVersionChartData}
+              title="Trace Total per Version"
+              subtitle="Bar height = trace count per version."
+              loading={isLoading}
+            />
+          )}
 
-          {snapshot && (
-            <Box
-              style={{
-                border: '1px solid var(--gray-5)',
-                borderRadius: '14px',
-                backgroundColor: 'var(--gray-2)',
-                padding: '14px 16px',
-              }}
-            >
-              <SnapshotTreemapSection snapshotA={snapshot} />
-            </Box>
+          {sortedAxialCodes.length > 0 && (
+            <Flex direction="column" gap="3">
+              <Flex justify="between" align="baseline">
+                <Heading size="3">Axial code distribution</Heading>
+                <Text size="1" color="gray">
+                  Share of open codes · {latestVersionWithCodes?.name} · click a slice to open it
+                </Text>
+              </Flex>
+              <AxialCodeDonutChart
+                codes={sortedAxialCodes}
+                onSelect={(label) => {
+                  if (!latestVersionWithCodes) return;
+                  navigate(
+                    `/projects/${projectId}/versions/${latestVersionWithCodes.versionId}/axial-code?code=${encodeURIComponent(label)}`
+                  );
+                }}
+              />
+            </Flex>
           )}
         </Flex>
       </Flex>

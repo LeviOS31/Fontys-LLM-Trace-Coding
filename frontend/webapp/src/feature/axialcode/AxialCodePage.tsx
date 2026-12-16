@@ -8,7 +8,7 @@ import type {
 } from '../../shared/api/axialCode.ts';
 import { QUERY_KEYS } from '../../shared/api/queryKeys.ts';
 import { LayoutDashboard } from 'lucide-react';
-import { Navigate, useParams } from 'react-router';
+import { Navigate, useParams, useSearchParams } from 'react-router';
 import type { AxialCode as ApiAxialCode } from '../../shared/types/axialCode.ts';
 import type { Snapshot } from '../../shared/types/snapshot.ts';
 import { GenerateAxialCodesPanel } from './components/GenerateAxailCodesPanal/GenerateAxialCodesPanel.tsx';
@@ -82,6 +82,9 @@ function SectionHead({ title, subtitle }: { readonly title: string; readonly sub
 
 export default function AxialCodePage() {
   const { id: projectId, versionId } = useParams<PageParams>();
+  const [searchParams] = useSearchParams();
+  // Set when we arrive from a chart click: this code starts expanded.
+  const expandedCodeName = searchParams.get('code') ?? undefined;
 
   const [draftAxialCodes, setDraftAxialCodes] = useState<ApiAxialCode[] | null>(null);
   const [draftAxialCodingResultId, setDraftAxialCodingResultId] = useState<string | null>(null);
@@ -338,7 +341,7 @@ export default function AxialCodePage() {
 
             <Box pb="9">
               <SectionHead title="Axial codes" />
-              <AxialCodeList snapshot={snapshotA} />
+              <AxialCodeList snapshot={snapshotA} expandedName={expandedCodeName} />
             </Box>
           </>
         )}
@@ -385,7 +388,7 @@ export default function AxialCodePage() {
                 subtitle="Side-by-side comparison. Expand any card for open codes and examples."
               />
               <Grid columns="2" gap="4">
-                <AxialCodeList snapshot={snapshotA} isComparison />
+                <AxialCodeList snapshot={snapshotA} isComparison expandedName={expandedCodeName} />
                 <AxialCodeList snapshot={snapshotB} isB isComparison />
               </Grid>
             </Box>

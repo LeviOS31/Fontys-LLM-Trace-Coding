@@ -27,6 +27,7 @@ type Props = {
   readonly description?: string;
   readonly template?: string;
   readonly onCollectionChange: (ids: string[]) => void;
+  readonly onReviewUploadedTraces?: () => void;
   readonly selectedTemplates: JudgeTemplate[];
   readonly onEditTemplate: (templateId: string) => void;
 };
@@ -44,9 +45,23 @@ export default function RunJudgePanel({
   projectId,
   versionId,
   onCollectionChange,
+  onReviewUploadedTraces,
   selectedTemplates,
   onEditTemplate,
 }: Props) {
+  const traceCollectionSelector = (
+    <div style={{ width: '100%', minWidth: 0, pointerEvents: 'none' }}>
+      <TraceCollectionSelect
+        key={`${projectId ?? ''}-${versionId ?? ''}-${mode}`}
+        projectId={projectId}
+        versionId={versionId}
+        onChange={onCollectionChange}
+        uploadOnly={mode === 'testing'}
+        onReviewUploadedTraces={mode === 'testing' ? onReviewUploadedTraces : undefined}
+      />
+    </div>
+  );
+
   return (
     <Box
       style={{
@@ -77,30 +92,37 @@ export default function RunJudgePanel({
             <SegmentedControl.Item value="testing">Test templates</SegmentedControl.Item>
           </SegmentedControl.Root>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
-            {mode === 'testing' && (
-              <div style={{ gridArea: '1 / 1' }}>
-                <JudgeTemplateSelect
-                  templates={templates}
-                  onChange={(updatedIds: string[]) => onTemplateChange(updatedIds)}
-                />
-              </div>
-            ) || (
-              <div style={{ gridArea: '1 / 1' }}>
-                <RawDataSelect
-                  projectId={projectId}
-                  versionId={versionId}
-                  onChange={onRawDataChange}
-                />
-              </div>
+          <div
+            data-testid="judge-input-stack"
+            className={mode === 'testing' ? styles.testingInputs : undefined}
+            style={
+              mode === 'run'
+                ? { display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }
+                : undefined
+            }
+          >
+            {mode === 'testing' ? (
+              <>
+                {traceCollectionSelector}
+                <div style={{ width: '100%', minWidth: 0 }}>
+                  <JudgeTemplateSelect
+                    templates={templates}
+                    onChange={(updatedIds: string[]) => onTemplateChange(updatedIds)}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ width: '100%', minWidth: 0 }}>
+                  <RawDataSelect
+                    projectId={projectId}
+                    versionId={versionId}
+                    onChange={onRawDataChange}
+                  />
+                </div>
+                {traceCollectionSelector}
+              </>
             )}
-            <div style={{ gridArea: '1 / 1', pointerEvents: 'none' }}>
-              <TraceCollectionSelect
-                projectId={projectId}
-                versionId={versionId}
-                onChange={onCollectionChange}
-              />
-            </div>
           </div>
 
           {mode === 'testing' && selectedTemplates.length > 0 && (

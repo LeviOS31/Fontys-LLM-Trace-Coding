@@ -292,6 +292,9 @@ jobs:
               environment:
                 AI__Ollama__Endpoint: http://ollama:11434/
                 AI__Ollama__Model: qwen2.5:3b
+                # The k6 journey only checks that judging works: 2 runs per item keep it within the request timeout
+                # on the CPU-only runner (the default is 100).
+                Judge__Metrics__Runs: "2"
               depends_on:
                 db:
                   condition: service_healthy
@@ -692,9 +695,14 @@ jobs:
               environment:
                 ConnectionStrings__Default: Host=db;Port=5432;Database=mydb;Username=user;Password=\${POSTGRES_PASSWORD}
                 AI__Provider: Ollama
-                AI__Ollama__Endpoint: http://host.docker.internal:11434
-                AI__Ollama__Model: gpt-oss:120b-cloud
-                Cors__AllowedOrigins: http://localhost:\${FRONTEND_PORT:-3000}
+                AI__Ollama__Endpoint: \${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+                AI__Ollama__Model: \${OLLAMA_MODEL:-qwen3.5:35b-a3b}
+                AI__Ollama__TimeoutSeconds: \${OLLAMA_TIMEOUT_SECONDS:-600}
+                AI__Ollama__MaxConcurrentRequests: \${OLLAMA_MAX_CONCURRENT_REQUESTS:-1}
+                AI__Ollama__ContextLength: \${OLLAMA_CONTEXT_LENGTH:-16384}
+                Cors__AllowedOrigins: http://localhost:${FRONTEND_PORT:-3000}
+              extra_hosts:
+                - "host.docker.internal:host-gateway"
               ports:
                 - "\${BACKEND_PORT:-8080}:8080"
 

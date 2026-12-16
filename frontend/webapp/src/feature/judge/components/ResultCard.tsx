@@ -1,6 +1,17 @@
 import { Badge, Box, Callout, Card, Flex, Text } from '@radix-ui/themes';
 import { AlertCircle } from 'lucide-react';
-import { isOk, isTrue, type JudgeResult } from '../hooks/judgeUtils';
+import {
+  agreementLabel,
+  CONFIDENCE_TOOLTIP,
+  consistencyColor,
+  formatConfidence,
+  formatConsistency,
+  hasValue,
+  isOk,
+  isTrue,
+  runBreakdown,
+  type JudgeResult,
+} from '../hooks/judgeUtils';
 import OutputSafetyNotice from '../../../components/OutputSafetyNotice';
 
 export default function ResultCard({
@@ -12,6 +23,7 @@ export default function ResultCard({
   readonly onOpen: () => void;
   readonly isEvaluated?: boolean;
 }) {
+  const breakdown = runBreakdown(result);
   return (
     <Flex direction="column" gap="3">
       <Card asChild>
@@ -39,7 +51,7 @@ export default function ResultCard({
                   {result.traceId}
                 </p>
               </Box>
-              <Flex gap="2">
+              <Flex gap="2" wrap="wrap">
                 {isEvaluated && (
                   <Badge color="blue" variant="soft" size="2">
                     Evaluated
@@ -51,7 +63,29 @@ export default function ResultCard({
                 <Badge color={isOk(result) ? 'green' : 'red'} variant="soft" size="2">
                   {result.status}
                 </Badge>
+                {hasValue(result.consistency) && (
+                  <Badge
+                    color={consistencyColor(result.consistency)}
+                    variant="soft"
+                    size="2"
+                    title="Share of the runs that gave the majority verdict"
+                  >
+                    Consistency: {formatConsistency(result.consistency)} (
+                    {result.isTie ? 'tie' : agreementLabel(result)})
+                  </Badge>
+                )}
+                {hasValue(result.confidence) && (
+                  <Badge color="gray" variant="soft" size="2" title={CONFIDENCE_TOOLTIP}>
+                    Confidence: {formatConfidence(result.confidence)}
+                  </Badge>
+                )}
               </Flex>
+
+              {breakdown && (
+                <Text as="p" size="1" color="gray" style={{ width: '100%' }}>
+                  Runs: {breakdown}
+                </Text>
+              )}
 
               {result.reasoning && (
                 <Text as="p" size="2" style={{ maxWidth: 720, whiteSpace: 'pre-wrap' }}>

@@ -81,6 +81,7 @@ public class GetTraceHandler : IRequestHandler<GetTraceQuery, Result<GetTraceRes
         {
             TraceId = trace.TraceId,
             TraceCollectionId = trace.TraceCollectionId,
+            IsJudgeOnly = trace.TraceCollection.IsJudgeOnly,
             CollectionName = trace.TraceCollection.Name,
             CollectionCreatedAt = trace.TraceCollection.CreatedAt,
             TraceGroupId = trace.TraceGroupId,

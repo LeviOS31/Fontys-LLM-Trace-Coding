@@ -60,7 +60,7 @@ flowchart LR
         Database[("PostgreSQL 18<br/>persistent volume")]
     end
 
-    LLM["LLM provider outside Compose<br/>Ollama by default<br/>OpenRouter / Gemini configurable"]
+    LLM["LLM provider outside Compose<br/>self-hosted Ollama by default (EduCloud, SSH tunnel)<br/>OpenRouter / Gemini configurable"]
 
     Browser -->|"Loads SPA (HTTP)"| Frontend
     Frontend <-->|"REST / JSON request + response<br/>VITE_API_URL (default :8080)"| Backend
@@ -102,7 +102,7 @@ The browser loads the frontend from nginx; the React app then calls the backend 
 - **ORM:** EF Core 10 with `Npgsql.EntityFrameworkCore.PostgreSQL`. **One `DbContext` per module** ([ADR-004](docs/ADR/ADR-004-separate-dbcontext-per-module.md)).
 - **Authentication:** ⚠️ **Not implemented yet.** Every endpoint hardcodes `UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7")` with a `// TODO: Get from claims` comment. Entities implement `IUserOwned` and use `entity.HasAccess(userId)` so auth can be slotted in later ([ADR-023](docs/ADR/ADR-023-userid-forward-compatibility.md)).
 - **Message brokers:** None. Inter-module communication is in-process via Mediator + Contracts.
-- **Cloud services:** None required for local dev. CI pushes images to **Docker Hub** and runs **SonarQube** analysis. The default AI model `gpt-oss:120b-cloud` is a cloud-hosted Ollama model (free), but Ollama itself runs as an external dependency you control.
+- **Cloud services:** None required for local dev. CI pushes images to **Docker Hub** and runs **SonarQube** analysis. The LLM runs on a self-hosted Ollama server (Fontys EduCloud, default model `qwen3.5:35b-a3b`) reached through an SSH tunnel; no cloud LLM subscription or API key is needed.
 - **Other important libraries:** `Scriban` (templating, used in Judge template generation), `Serilog.AspNetCore`, `Swashbuckle.AspNetCore` (Swagger), `react-resizable-panels` ([ADR-010](docs/ADR/ADR-010-react-resizable-panels.md)), `@visx/*` (charts).
 
 ---
@@ -210,6 +210,8 @@ Features/
 ### AI integration
 
 `Shared/Builders/ChatClientBuilder.cs` implements a fluent builder (`WithProvider/WithEndpoint/WithModel/Build`) returning a `Result<IChatClient>` (`Microsoft.Extensions.AI`). Today only the `ollama` provider is wired (via `OllamaSharp`), backed by an `IHttpClientFactory` client named `"ollama"`. Provider config is stored in the `Settings` module (`ChatClientConfiguration`) and defaults come from the `AI` config section ([ADR-021](docs/ADR/ADR-021-microsoft-extensions-ai-abstraction.md)).
+
+Every Ollama client is wrapped in `Shared/Llm/OllamaGuardedChatClient.cs`, which runs at most `AI:Ollama:MaxConcurrentRequests` requests at once (others queue), applies `AI:Ollama:TimeoutSeconds` per request (queue time excluded), and turns failures into specific error codes: `LlmUnavailable` (server or tunnel unreachable, HTTP 503), `LlmTimeout` (HTTP 504), `LlmModelNotFound` (model not pulled, HTTP 503). `Shared/Llm/OllamaRequestDefaultsHandler.cs` adds the configured context window (`num_ctx`) and `think` flag to every chat/generate request. The judge judges every item `Judge:Metrics:Runs` times (default 100) with the same prompt at the model's default temperature; it reasons first and then answers `{reasoning, result}` through Ollama's JSON-schema output. The majority answer is the verdict and **consistency** is the share of all runs that gave it (ties go to the earliest successful run; failed runs count as not agreeing). **Confidence** says how firmly the runs that agree with the verdict support it: for up to `ConfidenceRuns` (default 20) random majority runs, the reasoning is cut before its conclusion (first marker such as "therefore", otherwise the last sentence), the model continues it after `Verdict:` with one greedy token (`/api/chat` with a final assistant message, which Ollama continues), and the probabilities of true/false among the top `TopLogprobs` candidates give P(verdict); confidence is their mean, a relative score rather than a calibrated probability. Results also store `confidenceRuns`, `leakageRate` (share above 0.99: the reasoning may still carry its conclusion) and `confidenceStd`. Confidence needs Ollama; other providers leave it empty. Runs are made `MaxConcurrency` at a time (Ollama still applies its own request limit), rate-limited runs (HTTP 429) are retried with exponential backoff, and every item logs its time and token usage.
 
 ### Backend commands
 
@@ -397,9 +399,21 @@ There is **no application-level seed script**. Seeding exists only for **Cypress
 | `Cors__AllowedOrigins`       | Yes          | Comma-separated allowed origins. Dev default: `http://localhost:5173,http://localhost:5248`.   |
 | `AI__Provider`               | Yes          | LLM provider. Currently only `Ollama` is implemented.                                          |
 | `AI__Ollama__Endpoint`       | Yes (Ollama) | Ollama base URL, e.g. `http://localhost:11434/` (Docker: `http://host.docker.internal:11434`). |
-| `AI__Ollama__Model`          | Yes (Ollama) | Default model, e.g. `gpt-oss:120b-cloud`. Changeable at runtime in app settings.               |
-| `AI__Ollama__TimeoutMinutes` | No           | Request timeout in minutes (default `10`).                                                     |
+| `AI__Ollama__Model`          | Yes (Ollama) | Default model, e.g. `qwen3.5:35b-a3b`. Changeable at runtime in app settings.                       |
+| `AI__Ollama__TimeoutSeconds` | No           | Time one LLM request may take once sent (default `600`). Replaces `TimeoutMinutes`.            |
+| `AI__Ollama__MaxConcurrentRequests` | No    | LLM requests run on the server at once; the rest queue (default `1`).                          |
+| `AI__Ollama__ContextLength`  | No           | Context window (`num_ctx`) sent with each request (`16384` in appsettings; unset = server default). |
+| `AI__Ollama__Think`          | No           | `false` disables reasoning-model thinking (appsettings default); unset = model default.        |
+| `Judge__Metrics__Runs`       | No           | Times every item is judged; gives the verdict and consistency (default `100`). Each run is one LLM call. |
+| `Judge__Metrics__ConfidenceRuns` | No       | Majority runs that get a 1-token prefill call to measure the confidence (default `20`).        |
+| `Judge__Metrics__ConclusionMarkers__0`, `__1`, ... | No | Words that start a conclusion; the confidence cuts the reasoning before the first one (default: therefore, thus, hence, so the, in conclusion, this constitutes, this means, the verdict, the answer is, overall). |
+| `Judge__Metrics__MaxConcurrency` | No       | Runs of one item in flight at once (default `4`).                                              |
+| `Judge__Metrics__TopLogprobs` | No          | Next-token candidates read by the confidence prefill call, 1-20 (default `20`).                |
+| `Judge__Metrics__Temperature` | No          | Sampling temperature for the runs; unset = the model's default.                               |
+| `Judge__Metrics__MaxRateLimitRetries` | No  | Retries with exponential backoff when the provider answers 429 (default `5`).                   |
 | `Logging__LogLevel__*`       | No           | Standard .NET log-level configuration.                                                         |
+
+With Docker Compose, put `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_TIMEOUT_SECONDS`, `OLLAMA_MAX_CONCURRENT_REQUESTS` and `OLLAMA_CONTEXT_LENGTH` in a root `.env` (see [`.env.example`](.env.example)); compose maps them to the `AI__Ollama__*` settings above.
 
 ---
 
@@ -410,24 +424,32 @@ There is **no application-level seed script**. Seeding exists only for **Cypress
 - **.NET SDK 10** (pinned in `backend/global.json`)
 - **Node.js 22** (CI uses Node 22) + npm
 - **Docker** + Docker Compose
-- **Ollama** installed separately (the compose stack does **not** run Ollama)
+- Access to the **self-hosted Ollama server** (the compose stack does **not** run Ollama)
 
-### Recommended AI model setup
+### AI model setup (self-hosted Ollama on Fontys EduCloud)
 
-By default the app uses `gpt-oss:120b-cloud` — a free cloud-hosted Ollama model that gives the best results for axial coding / qualitative analysis. Pull it before starting:
+The LLM runs on an Ubuntu VM on Fontys EduCloud (8 vCPU, 32 GB RAM, CPU inference) with the `qwen3.5:35b-a3b` model (mixture-of-experts: 35B parameters, about 3B active per token, so it runs at roughly the speed of a small model; it needs about 24 GB of free RAM, so machines with less memory can set a smaller model such as `qwen3.5:9b`, which is faster but failed axial coding in our tests). Ollama listens only on the VM's loopback interface and is reached through an SSH tunnel, so it is never exposed to the internet and needs no API key.
 
-```bash
-ollama pull gpt-oss:120b-cloud
-```
+1. On the VM (once): `ollama pull qwen3.5:35b-a3b`, and keep `OLLAMA_HOST` at its default `127.0.0.1:11434`.
+2. On your machine, open the tunnel and leave it running (your own SSH key, never committed):
 
-To run a fully local model instead, `llama3.1:8b` is recommended (a capable GPU is strongly advised — local generation can take ~2–3 min/request). Verify GPU usage with `ollama ps` (look for `100% GPU`).
+   ```bash
+   ssh -N -L 127.0.0.1:11434:127.0.0.1:11434 <user>@<educloud-server>
+   ```
+
+   If a local Ollama is already running on port 11434, quit it first, or tunnel to another local port (e.g. `-L 127.0.0.1:11435:127.0.0.1:11434`) and point `OLLAMA_BASE_URL` / `AI__Ollama__Endpoint` at that port.
+3. Check the tunnel: `curl http://localhost:11434/api/tags` should list `qwen3.5:35b-a3b`.
+
+CPU inference is slow (expect tens of seconds to minutes per request), so requests run one at a time with a 600 s timeout per request.
 
 ### Option A — Full stack via Docker Compose
 
 ```bash
-ollama pull gpt-oss:120b-cloud      # once
-docker compose up --build           # from repo root
+cp .env.example .env                # once; adjust if needed
+docker compose up --build           # from repo root, with the SSH tunnel open
 ```
+
+The backend container reaches the tunnel through `http://host.docker.internal:11434`. Docker Desktop forwards that to the host's `localhost`. On Linux Docker, `extra_hosts` maps it to the host, but the tunnel must then listen on the Docker bridge (e.g. `-L 172.17.0.1:11434:127.0.0.1:11434`) because the container cannot reach the host's `127.0.0.1`. Check from a container: `docker run --rm --add-host=host.docker.internal:host-gateway curlimages/curl -s http://host.docker.internal:11434/api/tags`.
 
 - Frontend → http://localhost:3000
 - Backend API → http://localhost:8080
@@ -599,8 +621,11 @@ CI/CD runs on GitHub Actions (`.github/workflows/`):
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Frontend can't reach the API / CORS errors            | Check `VITE_API_URL` in `.env` matches the running API, and that the API's `Cors__AllowedOrigins` includes the frontend origin.                                         |
 | `VITE_API_URL` changes not taking effect in Docker    | Vite inlines env at **build** time — rebuild the frontend image (it's a build arg, not a runtime env var).                                                              |
-| AI / generation requests fail (`LlmConfigError`)      | Ensure Ollama is running and the model is pulled (`ollama pull gpt-oss:120b-cloud`). From Docker, the backend reaches the host via `http://host.docker.internal:11434`. |
-| Local AI generation extremely slow                    | Model may be on CPU — run `ollama ps` and confirm `100% GPU`; otherwise expect ~2–3 min/request.                                                                        |
+| AI requests fail with `LlmUnavailable` (HTTP 503)     | The SSH tunnel is closed or the VM's Ollama is down. Reopen the tunnel and check `curl http://localhost:11434/api/tags`. From Docker the endpoint must be `http://host.docker.internal:11434`. |
+| AI requests fail with `LlmModelNotFound` (HTTP 503)   | The model in the LLM settings is not pulled on the server: run `ollama pull qwen3.5:35b-a3b` on the VM, or fix the model name in the settings. |
+| AI requests fail with `LlmTimeout` (HTTP 504)         | CPU inference took longer than `AI__Ollama__TimeoutSeconds`. Raise it, use shorter traces, or a smaller `ContextLength`. |
+| AI requests fail with `LlmConfigError`                | Provider, endpoint or model missing in the LLM settings. Use "Reset to default" in the LLM configuration (then save) to load the configured defaults. |
+| AI generation is slow / requests wait                 | Expected on CPU: requests run one at a time (`MaxConcurrentRequests`), so a judge run or axial coding blocks other LLM work until it finishes. |
 | DB connection refused on startup                      | Postgres not up yet. The MigrationRunner retries 5×; for local dev wait for `npm run docker:up` to finish or check the `db` container.                                  |
 | Migrations didn't apply / schema out of date          | Inspect the `migrator` container logs; re-run `npm run docker:reset`, or apply manually per module (§7).                                                                |
 | **New/changed migration not applied after a rebuild** | **Known issue:** Docker reuses the old cached `migrator` image. Stop the container, delete the image, and restart — see the boxed note in §7.                           |

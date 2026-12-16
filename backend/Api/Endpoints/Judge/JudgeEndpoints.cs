@@ -15,6 +15,8 @@ using Judge.Features.GetJudgedTraceFeedback;
 using Judge.Features.GetJudgedTraceFeedbacksforRun;
 using Judge.Features.EditJudgedTraceFeedback;
 using Judge.Features.ImproveJudgeTemplateFromFeedback;
+using Judge.Features.ReviewUploadedTrace;
+using Judge.Features.ListUploadedTraceReviews;
 
 namespace Api.Endpoints.Judge;
 
@@ -48,6 +50,62 @@ public static class JudgeEndpoints
                 }
             )
             .WithTags("Judge");
+
+        app.MapGet(
+                "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judge-traces/{traceCollectionId:guid}/reviews",
+                async (
+                    Guid projectId,
+                    Guid projectVersionId,
+                    Guid traceCollectionId,
+                    IMediator mediator,
+                    CancellationToken cancellationToken
+                ) =>
+                {
+                    var result = await mediator.Send(
+                        new ListUploadedTraceReviewsRequest
+                        {
+                            ProjectId = projectId,
+                            ProjectVersionId = projectVersionId,
+                            TraceCollectionId = traceCollectionId,
+                        },
+                        cancellationToken
+                    );
+                    return result.ToHttpResult();
+                }
+            )
+            .WithTags("Judge")
+            .WithSummary("Get reviews for traces uploaded for Judge evaluation");
+
+        app.MapPut(
+                "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judge-traces/{traceCollectionId:guid}/reviews/{traceId:guid}",
+                async (
+                    Guid projectId,
+                    Guid projectVersionId,
+                    Guid traceCollectionId,
+                    Guid traceId,
+                    ReviewUploadedTraceDto dto,
+                    IMediator mediator,
+                    CancellationToken cancellationToken
+                ) =>
+                {
+                    var result = await mediator.Send(
+                        new ReviewUploadedTraceRequest
+                        {
+                            UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get user id from token
+                            ProjectId = projectId,
+                            ProjectVersionId = projectVersionId,
+                            TraceCollectionId = traceCollectionId,
+                            TraceId = traceId,
+                            IsAcceptable = dto.IsAcceptable,
+                            Notes = dto.Notes,
+                        },
+                        cancellationToken
+                    );
+                    return result.ToHttpResult();
+                }
+            )
+            .WithTags("Judge")
+            .WithSummary("Save a review for an uploaded Judge trace");
 
         app.MapGet(
         "/v1/projects/{projectId:guid}/versions/{projectVersionId:guid}/judgecollections/{judgeCollectionId:guid}/judge-runs",

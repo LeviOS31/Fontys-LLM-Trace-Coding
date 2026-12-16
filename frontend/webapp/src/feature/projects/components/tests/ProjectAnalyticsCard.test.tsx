@@ -1,18 +1,21 @@
 import '@testing-library/jest-dom/vitest';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../../../../shared/types/project';
 import type { ProjectStatistics } from '../../../../shared/types/statistics.dto';
 import ProjectAnalyticsCard from '../ProjectAnalyticsCard/ProjectAnalyticsCard';
 
-const { useGetProject, useProjectStatistics, axialCodesToSnapshot } = vi.hoisted(() => ({
+const { useGetProject, useProjectStatistics, navigate } = vi.hoisted(() => ({
   useGetProject: vi.fn(),
   useProjectStatistics: vi.fn(),
-  axialCodesToSnapshot: vi.fn(),
+  navigate: vi.fn(),
 }));
 vi.mock('../../hooks/useGetProject.ts', () => ({ useGetProject }));
 vi.mock('../../hooks/useProjectStatistics.ts', () => ({ useProjectStatistics }));
-vi.mock('../../../../shared/util/axialCodesToSnapshot.ts', () => ({ axialCodesToSnapshot }));
+vi.mock('react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router')>()),
+  useNavigate: () => navigate,
+}));
 vi.mock('../../../../shared/components/ObjectCounterBox.tsx', () => ({
   default: ({ label, value }: { label: string; value: string | number }) => (
     <div>{label}: {value}</div>
@@ -23,9 +26,21 @@ vi.mock('../ProjectAnalyticsCard/Components/BarChartStats.tsx', () => ({
     <div data-testid="bar-chart">{title}: {data.map(({ key, value }) => `${key}=${value}`).join(',')}</div>
   ),
 }));
-vi.mock('../../../../shared/components/SnapshotTreemap.tsx', () => ({
-  default: ({ snapshotA }: { snapshotA: unknown }) => (
-    <div data-testid="snapshot">{JSON.stringify(snapshotA)}</div>
+vi.mock('../../../../shared/components/AxialCodeDonutChart.tsx', () => ({
+  default: ({
+    codes,
+    onSelect,
+  }: {
+    codes: { label: string }[];
+    onSelect: (label: string) => void;
+  }) => (
+    <div data-testid="axial-code-donut">
+      {codes.map((c) => (
+        <button key={c.label} type="button" onClick={() => onSelect(c.label)}>
+          {c.label}
+        </button>
+      ))}
+    </div>
   ),
 }));
 
@@ -56,10 +71,13 @@ const stats: ProjectStatistics = {
 };
 
 describe('ProjectAnalyticsCard', () => {
-  it('renders project totals, per-version chart, largest code, and latest snapshot', () => {
+  beforeEach(() => {
+    navigate.mockReset();
+  });
+
+  it('renders project totals, per-version chart, largest code, and latest donut', () => {
     useGetProject.mockReturnValue({ data: project, isLoading: false });
     useProjectStatistics.mockReturnValue({ data: stats, isLoading: false });
-    axialCodesToSnapshot.mockReturnValue({ snapshotId: 'snapshot-1' });
     render(<ProjectAnalyticsCard projectId="project-1" />);
 
     expect(screen.getByText('Total Versions: 2')).toBeInTheDocument();
@@ -69,16 +87,14 @@ describe('ProjectAnalyticsCard', () => {
     expect(screen.getByText('Avg open codes per axial code: 3.0')).toBeInTheDocument();
     expect(screen.getByText('Largest Axial Code: Largest code')).toBeInTheDocument();
     expect(screen.getByTestId('bar-chart')).toHaveTextContent('First=4,Second=6');
-    expect(axialCodesToSnapshot).toHaveBeenCalledWith(
-      stats.versionAxialCodes.Second,
-      'Second',
-      6,
-      6
-    );
-    expect(screen.getByTestId('snapshot')).toBeInTheDocument();
+
+    const donut = screen.getByTestId('axial-code-donut');
+    expect(donut).toHaveTextContent('Largest code');
+    expect(donut).toHaveTextContent('Other code');
+    expect(donut).not.toHaveTextContent('Earlier code');
   });
 
-  it('omits snapshot when no version has axial codes', () => {
+  it('omits the donut when no version has axial codes', () => {
     useGetProject.mockReturnValue({ data: project, isLoading: false });
     useProjectStatistics.mockReturnValue({
       data: { ...stats, versionAxialCodes: {} },
@@ -86,7 +102,19 @@ describe('ProjectAnalyticsCard', () => {
     });
     render(<ProjectAnalyticsCard projectId="project-1" />);
 
-    expect(screen.queryByTestId('snapshot')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('axial-code-donut')).not.toBeInTheDocument();
     expect(screen.getByText('Largest Axial Code: —')).toBeInTheDocument();
+  });
+
+  it('opens the axial code page of the latest version with the clicked code', () => {
+    useGetProject.mockReturnValue({ data: project, isLoading: false });
+    useProjectStatistics.mockReturnValue({ data: stats, isLoading: false });
+    render(<ProjectAnalyticsCard projectId="project-1" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Largest code' }));
+
+    expect(navigate).toHaveBeenCalledWith(
+      '/projects/project-1/versions/version-2/axial-code?code=Largest%20code'
+    );
   });
 });

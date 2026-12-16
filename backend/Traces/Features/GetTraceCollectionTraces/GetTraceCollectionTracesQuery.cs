@@ -10,6 +10,7 @@ public record GetTraceCollectionTracesQuery : IRequest<Result<GetTraceCollection
     public required Guid UserId { get; init; }
     public required Guid ProjectVersionId { get; init; }
     public required Guid TraceCollectionId { get; init; }
+    public bool IncludeJudgeOnly { get; init; }
 }
 
 public record GetTraceCollectionTracesResponse

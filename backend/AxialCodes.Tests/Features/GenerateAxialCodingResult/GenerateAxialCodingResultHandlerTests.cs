@@ -850,6 +850,7 @@ public class GenerateAxialCodingResultHandlerTests
         {
             TraceId = traceId,
             TraceCollectionId = Guid.NewGuid(),
+            IsJudgeOnly = false,
             CollectionName = "Test",
             CollectionCreatedAt = DateTime.UtcNow,
             TraceResources = [],

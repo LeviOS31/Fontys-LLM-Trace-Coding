@@ -59,14 +59,14 @@ export default function JudgeTemplateSelect({ templates, onChange }: Props) {
         : `${selectedIds.length} templates selected`;
 
   return (
-    <Flex align="end" gap="2" direction="column" style={{ width: '100%' }}>
-      <div style={{ width: '50%', textAlign: 'center' }}>
+    <Flex align="center" gap="2" direction="column" style={{ width: '100%' }}>
+      <div style={{ width: '100%', textAlign: 'center' }}>
         <Text size="5" weight="bold">
           Judge templates:
         </Text>
       </div>
 
-      <div style={{ width: '50%' }}>
+      <div style={{ width: '100%' }}>
         <Popover.Root open={open} onOpenChange={handleOpenChange}>
           <Popover.Trigger>
             <Button

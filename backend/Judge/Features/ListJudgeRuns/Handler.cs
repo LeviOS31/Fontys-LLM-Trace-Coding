@@ -60,17 +60,27 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
                 })
                 .ToListAsync(cancellationToken);
 
-            var runs = runData.Select(r => new JudgeRunSummaryViewModel
-            {
-                JudgeRunId = r.JudgeRunId,
-                JudgeTemplateId = GetJudgeTemplateId(r.ResultsJson),
-                CreatedAt = r.CreatedAt,
-                TotalCount = r.TotalCount,
-                TrueCount = r.TrueCount,
-                FalseCount = r.FalseCount,
-                FailedCount = r.FailedCount,
-                TemplateVersionNumber = r.TemplateVersionNumber,
-            }).ToList();
+            var runs = runData
+                .Select(r =>
+                {
+                    var confidences = GetNumbers(r.ResultsJson, nameof(TraceJudgeResultViewModel.Confidence));
+                    var consistencies = GetNumbers(r.ResultsJson, nameof(TraceJudgeResultViewModel.Consistency));
+                    return new JudgeRunSummaryViewModel
+                    {
+                        JudgeRunId = r.JudgeRunId,
+                        JudgeTemplateId = GetJudgeTemplateId(r.ResultsJson),
+                        CreatedAt = r.CreatedAt,
+                        TotalCount = r.TotalCount,
+                        TrueCount = r.TrueCount,
+                        FalseCount = r.FalseCount,
+                        FailedCount = r.FailedCount,
+                        TemplateVersionNumber = r.TemplateVersionNumber,
+                        AverageConfidence = confidences.Count == 0 ? null : confidences.Average(),
+                        AverageConsistency = consistencies.Count == 0 ? null : consistencies.Average(),
+                        InconsistentCount = consistencies.Count(c => c < 1),
+                    };
+                })
+                .ToList();
 
             return new ListJudgeRunsResponse
             {
@@ -90,6 +100,39 @@ public class ListJudgeRunsHandler : IRequestHandler<ListJudgeRunsRequest, Result
             Logger.Error(ex, "Error listing judge runs for collection {JudgeCollectionId}", request.JudgeCollectionId);
             return ErrorCode.DatabaseError;
         }
+    }
+
+    // Reads one numeric metric from every stored result that has it. Only that property is read, so results
+    // stored by older versions (without the metric, or without other fields) never break the run list.
+    private static List<double> GetNumbers(string resultsJson, string propertyName)
+    {
+        using var document = JsonDocument.Parse(resultsJson);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var numbers = new List<double>();
+        foreach (var result in document.RootElement.EnumerateArray())
+        {
+            if (result.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            foreach (var property in result.EnumerateObject())
+            {
+                if (
+                    property.Name.Equals(propertyName, StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind == JsonValueKind.Number
+                )
+                {
+                    numbers.Add(property.Value.GetDouble());
+                }
+            }
+        }
+
+        return numbers;
     }
 
     private static Guid? GetJudgeTemplateId(string resultsJson)

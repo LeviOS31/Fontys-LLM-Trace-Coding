@@ -8,4 +8,6 @@ public record GetTraceCollectionsQuery : IRequest<Result<GetTraceCollectionsResp
     public required Guid VersionId { get; init; }
     public required Guid ProjectId { get; init; }
     public required Guid UserId { get; init; }
+    public bool IncludeJudgeOnly { get; init; }
+    public bool JudgeOnlyOnly { get; init; }
 }

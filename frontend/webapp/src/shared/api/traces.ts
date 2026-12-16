@@ -33,6 +33,49 @@ export async function importTraceCollection(payload: ImportTraceCollectionDto): 
   }
 }
 
+export type ImportedJudgeTraceCollection = {
+  traceCollectionId: string;
+  projectVersionId: string;
+  name: string;
+  createdAt: string;
+};
+
+export async function importJudgeTraceCollection(
+  payload: ImportTraceCollectionDto
+): Promise<ImportedJudgeTraceCollection> {
+  const url = new URL(
+    `/v1/projects/${payload.projectId}/versions/${payload.projectVersionId}/judge-traces`,
+    BASE_URL
+  );
+  const formData = new FormData();
+  formData.append('projectVersionId', payload.projectVersionId);
+  formData.append('name', payload.name);
+  formData.append('file', payload.file);
+
+  const response = await fetch(url.toString(), { method: 'POST', body: formData });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(detail || `Failed to upload Judge trace file (${response.status})`);
+  }
+  return response.json();
+}
+
+export async function deleteJudgeTraceCollection(
+  projectId: string,
+  versionId: string,
+  collectionId: string
+): Promise<void> {
+  const url = new URL(
+    `/v1/projects/${projectId}/versions/${versionId}/judge-traces/${collectionId}`,
+    BASE_URL
+  );
+  const response = await fetch(url.toString(), { method: 'DELETE' });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(detail || `Failed to delete Judge trace file (${response.status})`);
+  }
+}
+
 export async function addOpencode(
   projectId: string,
   projectVersionId: string,
@@ -85,12 +128,16 @@ export async function getTraces(
 }
 export async function getTraceCollections(
   projectId: string,
-  versionId: string
+  versionId: string,
+  includeJudgeOnly = false,
+  judgeOnlyOnly = false
 ): Promise<TraceCollectionOverview[]> {
   const url = new URL(
     `/v1/projects/${projectId}/versions/${versionId}/traces/collections`,
     BASE_URL
   );
+  if (includeJudgeOnly) url.searchParams.set('includeJudgeOnly', 'true');
+  if (judgeOnlyOnly) url.searchParams.set('judgeOnlyOnly', 'true');
 
   const response = await fetch(url.toString(), {
     method: 'GET',
@@ -105,6 +152,30 @@ export async function getTraceCollections(
 
   const body = await response.json();
   return body.traceCollections;
+}
+
+export type JudgeTraceCollectionItem = { traceId: string; title: string };
+
+export async function getJudgeTraceCollectionTraces(
+  projectId: string,
+  versionId: string,
+  collectionId: string,
+  signal?: AbortSignal
+): Promise<JudgeTraceCollectionItem[]> {
+  const url = new URL(
+    `/v1/projects/${projectId}/versions/${versionId}/traces/collections/${collectionId}/traces`,
+    BASE_URL
+  );
+  url.searchParams.set('includeJudgeOnly', 'true');
+  const response = await fetch(url.toString(), { method: 'GET', signal });
+  if (!response.ok) {
+    throw new ApiError(`Failed to fetch Judge traces for collection ${collectionId}`, response.status);
+  }
+  const data: { items: JudgeTraceCollectionItem[] } = await response.json();
+  if (!Array.isArray(data.items)) {
+    throw new Error('The Judge trace collection response was invalid.');
+  }
+  return data.items;
 }
 
 export async function getTraceGroup(

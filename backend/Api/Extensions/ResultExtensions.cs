@@ -37,6 +37,22 @@ public static class ResultExtensions
                     ErrorCode.ProjectVersionNameAlreadyExists => TypedResults.Conflict(),
                     ErrorCode.NoOpenCodes => TypedResults.BadRequest("No open codes available for axial coding"),
                     ErrorCode.LlmConfigError => TypedResults.BadRequest("Llm config is invalid"),
+                    ErrorCode.LlmUnavailable => TypedResults.Problem(
+                        "Could not connect to the LLM server.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable
+                    ),
+                    ErrorCode.LlmTimeout => TypedResults.Problem(
+                        "The LLM did not answer in time.",
+                        statusCode: StatusCodes.Status504GatewayTimeout
+                    ),
+                    ErrorCode.LlmRateLimited => TypedResults.Problem(
+                        "The LLM provider is rate limiting requests.",
+                        statusCode: StatusCodes.Status429TooManyRequests
+                    ),
+                    ErrorCode.LlmModelNotFound => TypedResults.Problem(
+                        "The configured model is not available on the LLM server.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable
+                    ),
                     _ => TypedResults.InternalServerError(),
                 }
         );

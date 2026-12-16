@@ -1,4 +1,5 @@
 using Judge.Data;
+using Judge.Features.JudgeTracesForAxialCode;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,9 @@ public static class ApplicationExtensions
         services.AddDbContext<JudgeDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("Default"))
         );
+
+        // How many runs per item, and how their consistency and reasoning entropy are measured
+        services.AddSingleton(JudgeMetricsSettings.FromConfiguration(configuration));
 
         return services;
     }

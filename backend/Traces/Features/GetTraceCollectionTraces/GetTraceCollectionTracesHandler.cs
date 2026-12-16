@@ -54,6 +54,7 @@ public class GetTraceCollectionTracesHandler
                 .Where(trace =>
                     trace.TraceCollectionId == query.TraceCollectionId
                     && trace.TraceCollection.ProjectVersionId == query.ProjectVersionId
+                    && (query.IncludeJudgeOnly || !trace.TraceCollection.IsJudgeOnly)
                 )
                 .Select(trace => new TraceCollectionTraceItem
                 {

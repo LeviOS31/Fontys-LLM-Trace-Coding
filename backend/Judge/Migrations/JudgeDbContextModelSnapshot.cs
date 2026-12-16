@@ -126,6 +126,39 @@ namespace Judge.Migrations
                     b.ToTable("JudgeTraceFeedbacks");
                 });
 
+            modelBuilder.Entity("Judge.Data.Models.UploadedTraceReview", b =>
+                {
+                    b.Property<Guid>("UploadedTraceReviewId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsAcceptable")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ProjectVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TraceCollectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TraceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UploadedTraceReviewId");
+
+                    b.HasIndex("TraceCollectionId", "TraceId")
+                        .IsUnique();
+
+                    b.ToTable("UploadedTraceReviews");
+                });
+
             modelBuilder.Entity("Judge.Data.Models.JudgeRun", b =>
                 {
                     b.HasOne("Judge.Data.Models.JudgeCollection", "JudgeCollection")

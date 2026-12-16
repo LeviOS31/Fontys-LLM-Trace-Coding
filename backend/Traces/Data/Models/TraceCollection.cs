@@ -11,6 +11,7 @@ public class TraceCollection
     public required Guid ProjectVersionId { get; init; }
     public required string Name { get; set; }
     public required DateTime CreatedAt { get; init; }
+    public bool IsJudgeOnly { get; init; }
     public required ICollection<Trace> Traces { get; init; }
 }
 
@@ -24,6 +25,7 @@ internal sealed class TraceCollectionEntityConfiguration : IEntityTypeConfigurat
         builder.HasIndex(x => x.ProjectVersionId);
         builder.Property(x => x.Name);
         builder.Property(x => x.CreatedAt);
+        builder.Property(x => x.IsJudgeOnly).HasDefaultValue(false);
         builder.HasMany(x => x.Traces).WithOne(x => x.TraceCollection).HasForeignKey(x => x.TraceCollectionId);
     }
 }

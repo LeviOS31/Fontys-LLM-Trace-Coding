@@ -878,20 +878,20 @@ public class GenerateAxialCodingResultHandler
                     {
                         return ErrorCode.LlmError;
                     }
-                }
 
-                var normalizedQuote = NormalizeForMatch(evidence.Quote);
-                var normalizedOpenCode = openCodeText.GetValueOrDefault(evidence.OpenCodeId);
-                if (
-                    string.IsNullOrWhiteSpace(normalizedOpenCode)
-                    || !normalizedOpenCode.Contains(normalizedQuote, StringComparison.Ordinal)
-                )
-                {
-                    Logger.Warning(
-                        "Generated axial code included evidence not found in its cited open code {OpenCodeId}",
-                        evidence.OpenCodeId
-                    );
-                    return ErrorCode.LlmError;
+                    var normalizedQuote = NormalizeForMatch(evidence.Quote);
+                    var normalizedOpenCode = openCodeText.GetValueOrDefault(evidence.OpenCodeId);
+                    if (
+                        string.IsNullOrWhiteSpace(normalizedOpenCode)
+                        || !normalizedOpenCode.Contains(normalizedQuote, StringComparison.Ordinal)
+                    )
+                    {
+                        Logger.Warning(
+                            "Generated axial code included evidence not found in its cited open code {OpenCodeId}",
+                            evidence.OpenCodeId
+                        );
+                        return ErrorCode.LlmError;
+                    }
                 }
             }
 

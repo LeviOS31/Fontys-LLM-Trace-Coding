@@ -96,6 +96,9 @@ namespace Traces.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.PrimitiveCollection<Guid[]>("ConnectedAssessmentCriteria")
+                        .HasColumnType("uuid[]");
+
                     b.Property<string>("OpenCode")
                         .HasColumnType("text");
 

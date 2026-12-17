@@ -4,6 +4,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Features\UpdateConnectedAssessmentCriteria\UpdateConnectedAssessmentCriteriaHandler.cs" />
+    <Compile Remove="Features\UpdateConnectedAssessmentCriteria\UpdateConnectedAssessmentCriteriaRequest.cs" />
+    <Compile Remove="Features\UpdateConnectedAssessmentCriteria\UpdateConnectedAssessmentCriteriaResponse.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Projects.Contracts\Projects.Contracts.csproj" />
@@ -25,5 +30,9 @@
     <Protobuf Include="opentelemetry-proto\trace.proto" GrpcServices="None" />
     <Protobuf Include="opentelemetry-proto\common.proto" GrpcServices="None" />
     <Protobuf Include="opentelemetry-proto\resource.proto" GrpcServices="None" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Features\UpdateConnectedAssessmentCriteria\" />
   </ItemGroup>
 </Project>

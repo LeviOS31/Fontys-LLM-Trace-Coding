@@ -14,6 +14,7 @@ using Traces.Features.GetTraceCollectionTraces;
 using Traces.Features.GetTraceGroup;
 using Traces.Features.GetTraceSummaries;
 using Traces.Features.ImportTraces;
+using Traces.Features.UpdateConnectedAssessmentCriteria;
 
 namespace Api.Endpoints.Traces;
 
@@ -236,6 +237,30 @@ public static class TracesEndpoints
                         Name = dto.Name,
                     };
 
+                    var result = await mediator.Send(request);
+                    return result.ToHttpResult();
+                }
+            )
+            .WithTags("Traces");
+
+        app.MapPut(
+                "/v1/projects/{projectId:guid}/versions/{versionId:guid}/traces/{traceId:guid}/assessmentcriteria",
+                async Task<IResult> (
+                    Guid projectId,
+                    Guid versionId,
+                    Guid traceId,
+                    List<Guid> ConnectedAssessmentCriteria,
+                    IMediator mediator
+                ) =>
+                {
+                    var request = new UpdateConnectedAssessmentCriteriaRequest
+                    {
+                        ProjectId = projectId,
+                        VersionId = versionId,
+                        TraceId = traceId,
+                        ConnectedAssessmentCriteria = ConnectedAssessmentCriteria,
+                        UserId = new Guid("EC1145A3-869D-4B06-B4AE-7308D85839B7"), // TODO: Get from claims
+                    };
                     var result = await mediator.Send(request);
                     return result.ToHttpResult();
                 }

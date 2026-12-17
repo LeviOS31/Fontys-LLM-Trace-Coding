@@ -13,6 +13,7 @@ public class Trace
     public required ICollection<TraceResource> TraceResources { get; init; }
     public required ICollection<TraceScope> TraceScopes { get; init; }
     public string? OpenCode { get; set; }
+    public ICollection<Guid>? ConnectedAssessmentCriteria { get; set; }
     public required DateTime UpdatedAt { get; set; }
 }
 
@@ -23,6 +24,7 @@ internal sealed class TraceEntityConfiguration : IEntityTypeConfiguration<Trace>
         builder.HasKey(x => x.TraceId);
         builder.Property(x => x.TraceCollectionId);
         builder.Property(x => x.OpenCode);
+        builder.Property(x => x.ConnectedAssessmentCriteria);
         builder.Property(x => x.UpdatedAt);
         builder.HasOne(x => x.TraceCollection).WithMany(x => x.Traces).HasForeignKey(x => x.TraceCollectionId);
         builder.Property(x => x.TraceGroupId).IsRequired(false);

@@ -28,7 +28,7 @@ Task:
 - For every piece of evidence, write a short justification explaining why that specific open code or assessment criterion belongs to the axial code.
 - You may keep, merge, split, rename, or remove previous axial codes as needed.
 - Use the same language as the open codes or assessment criteria for all labels, descriptions, rationales, judge guidelines and justifications, unless the feedback explicitly requests a different language.
-- you can ignore the postivieExampleOpenCodeId if the axial code only refers to assessment criteria and not open codes.
+- if the axial code only refers to assessment criteria and not open codes, input the criterionID where you would put the openCodeId.
 
 Output requirements (strict):
 - Return ONLY a JSON array.

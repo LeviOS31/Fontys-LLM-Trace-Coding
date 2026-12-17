@@ -23,7 +23,7 @@ Task:
 - For every axial code, set positiveExampleOpenCodeId to the cited open code that states the behaviour most clearly and typically. Its trace is used as the positive example, so prefer an open code that describes the behaviour directly over one that only partly fits. It must be one of that axial code's openCodeIds.
 - For every piece of evidence, write a short justification explaining why that specific open code or assessment criterion belongs to the axial code.
 - Use the same language as the open codes or assessment criteria for all labels, descriptions, rationales, judge guidelines and justifications.
-- you can ignore the postivieExampleOpenCodeId if the axial code only refers to assessment criteria and not open codes.
+- if the axial code only refers to assessment criteria and not open codes, input the criterionID where you would put the openCodeId.
 
 Output requirements (strict):
 - Return ONLY a JSON array.
